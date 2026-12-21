@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { sb } from "./config/supabase";
-import { loadActiveProfile, INACTIVE_MSG } from "./utils/auth";
+import { loadActiveProfile } from "./utils/auth";
 import Login from "./pages/Login";
 import OwnerApp from "./pages/owner/OwnerApp";
 import CashierApp from "./pages/cashier/CashierApp";
@@ -19,12 +19,12 @@ function App() {
         if (!cancelled) setUser(null);
         return;
       }
-      const profile = await loadActiveProfile(session.user.id);
+      const { profile, message } = await loadActiveProfile(session.user.id);
       if (cancelled) return;
       if (!profile) {
         await sb.auth.signOut();
         setUser(null);
-        setAuthError(INACTIVE_MSG);
+        setAuthError(message);
         return;
       }
       setUser({ ...session.user, profile });

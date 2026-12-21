@@ -19,12 +19,12 @@ export default function Login({ onLogin, initialError = "" }) {
 
   // Pastikan akun punya profil yang aktif sebelum masuk aplikasi.
   const finishLogin = async (authUser) => {
-    const profile = await loadActiveProfile(authUser.id);
+    const { profile, message } = await loadActiveProfile(authUser.id);
     if (!profile) {
       await sb.auth.signOut();
       setShowOTP(false);
       setSuccessMsg("");
-      setError(INACTIVE_MSG);
+      setError(message);
       setLoading(false);
       return;
     }
@@ -45,6 +45,7 @@ export default function Login({ onLogin, initialError = "" }) {
     });
 
     if (error) {
+      console.error("[auth] Login gagal:", error);
       // Jika error karena email belum diverifikasi, tampilkan form OTP
       if (error.message.toLowerCase().includes("email not confirmed")) {
         setShowOTP(true);
@@ -78,6 +79,7 @@ export default function Login({ onLogin, initialError = "" }) {
     });
 
     if (error) {
+      console.error("[auth] Verifikasi OTP gagal:", error);
       setError("Kode OTP salah atau sudah kadaluarsa.");
       setLoading(false);
       return;
