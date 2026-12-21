@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { useState, lazy, Suspense } from "react";
 import { FiLogOut, FiMonitor, FiArrowDown, FiClock } from "react-icons/fi";
 import CashierPage from "./CashierPage";
-import PengeluaranPage from "../shared/PengeluaranPage";
-import RiwayatPage from "../shared/RiwayatPage";
+import PageLoader from "../../components/PageLoader";
+
+// Halaman kasir utama langsung dimuat; halaman lain saat dibuka.
+const PengeluaranPage = lazy(() => import("../shared/PengeluaranPage"));
+const RiwayatPage = lazy(() => import("../shared/RiwayatPage"));
 
 export default function CashierApp({ user, onLogout }) {
   const [tab, setTab] = useState("kasir");
@@ -24,9 +27,11 @@ export default function CashierApp({ user, onLogout }) {
       </div>
 
       <div className="page" style={{ overflow: "hidden", flex: 1 }}>
-        {tab === "kasir" && <CashierPage user={user} />}
-        {tab === "riwayat" && <RiwayatPage mode="kasir" user={user} />}
-        {tab === "pengeluaran" && <PengeluaranPage user={user} />}
+        <Suspense fallback={<PageLoader />}>
+          {tab === "kasir" && <CashierPage user={user} />}
+          {tab === "riwayat" && <RiwayatPage mode="kasir" user={user} />}
+          {tab === "pengeluaran" && <PengeluaranPage user={user} />}
+        </Suspense>
       </div>
 
       <nav className="bottom-nav">

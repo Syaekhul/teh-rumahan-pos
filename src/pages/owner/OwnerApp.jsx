@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import {
   FiBarChart2,
   FiArrowDown,
@@ -8,12 +8,15 @@ import {
   FiUser
 } from "react-icons/fi";
 import { sb } from "../../config/supabase";
-import DashboardPage from "./DashboardPage";
-import PengeluaranPage from "../shared/PengeluaranPage";
-import LaporanPage from "./LaporanPage";
-import ProductsPage from "./ProductsPage";
-import RiwayatPage from "../shared/RiwayatPage";
-import AkunPage from "./AkunPage";
+import PageLoader from "../../components/PageLoader";
+
+// Setiap halaman dimuat saat pertama kali dibuka.
+const DashboardPage = lazy(() => import("./DashboardPage"));
+const PengeluaranPage = lazy(() => import("../shared/PengeluaranPage"));
+const LaporanPage = lazy(() => import("./LaporanPage"));
+const ProductsPage = lazy(() => import("./ProductsPage"));
+const RiwayatPage = lazy(() => import("../shared/RiwayatPage"));
+const AkunPage = lazy(() => import("./AkunPage"));
 
 export default function OwnerApp({ user, onLogout }) {
   const [tab, setTab] = useState("dashboard");
@@ -85,7 +88,7 @@ export default function OwnerApp({ user, onLogout }) {
       </div>
 
       <div className="page" style={{ overflow: "hidden", flex: 1 }}>
-        {pages[tab]}
+        <Suspense fallback={<PageLoader />}>{pages[tab]}</Suspense>
       </div>
 
       <nav className="bottom-nav">

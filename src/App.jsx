@@ -1,9 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { sb } from "./config/supabase";
 import { loadActiveProfile } from "./utils/auth";
 import Login from "./pages/Login";
-import OwnerApp from "./pages/owner/OwnerApp";
-import CashierApp from "./pages/cashier/CashierApp";
+import PageLoader from "./components/PageLoader";
+
+// Aplikasi owner dan kasir dimuat terpisah agar unduhan awal lebih kecil.
+const OwnerApp = lazy(() => import("./pages/owner/OwnerApp"));
+const CashierApp = lazy(() => import("./pages/cashier/CashierApp"));
 
 function App() {
   const [user, setUser] = useState(null);
@@ -64,22 +67,19 @@ function App() {
     setUser(null);
   };
 
-  if (loading)
-    return (
-      <div className="loading-screen">
-        <div className="spinner" style={{ width: 28, height: 28 }} />
-        <p>Memuat aplikasi...</p>
-      </div>
-    );
+  if (loading) return <PageLoader fullScreen text="Memuat aplikasi..." />;
 
   // Jika user belum login, tampilkan halaman login
   if (!user) return <Login onLogin={handleLogin} initialError={authError} />;
 
   // Jika user sudah login, tampilkan halaman sesuai role
-  if (user.profile.role === "owner") {
-    return <OwnerApp user={user} onLogout={handleLogout} />;
-  } else if (user.profile.role === "kasir") {
-    return <CashierApp user={user} onLogout={handleLogout} />;
+  if (user.profile.role === "owner" || user.profile.role === "kasir") {
+    const RoleApp = user.profile.role === "owner" ? OwnerApp : CashierApp;
+    return (
+      <Suspense fallback={<PageLoader fullScreen text="Memuat aplikasi..." />}>
+        <RoleApp user={user} onLogout={handleLogout} />
+      </Suspense>
+    );
   } else {
     return (
       <div>
