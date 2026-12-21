@@ -826,3 +826,46 @@ select.form-input {
 .gap-12 {
   gap: 12px;
 }
+
+/* ---------------------------------------------------------------
+   Cetak: hanya area .print-area yang sedang aktif yang tercetak
+   (lihat src/utils/print.js dan src/components/PrintArea.jsx)
+   --------------------------------------------------------------- */
+.print-area {
+  display: none;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  body.printing > *:not(.print-active) {
+    display: none !important;
+  }
+  body.printing > .print-area.print-active {
+    display: block !important;
+    color: #000;
+  }
+
+  /* Struk thermal 58mm */
+  .struk-print {
+    width: 58mm;
+    padding: 2mm;
+    font-family: "DM Mono", "Courier New", monospace;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  /* Laporan A4 */
+  .laporan-print {
+    padding: 0;
+  }
+  .laporan-print .card {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+}
