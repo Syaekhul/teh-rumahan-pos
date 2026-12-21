@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { FiLogOut, FiMonitor, FiArrowDown } from "react-icons/fi";
+import { FiLogOut, FiMonitor, FiArrowDown, FiClock } from "react-icons/fi";
 import CashierPage from "./CashierPage";
 import PengeluaranPage from "../shared/PengeluaranPage";
+import RiwayatPage from "../shared/RiwayatPage";
 
 export default function CashierApp({ user, onLogout }) {
   const [tab, setTab] = useState("kasir");
@@ -23,16 +24,15 @@ export default function CashierApp({ user, onLogout }) {
       </div>
 
       <div className="page" style={{ overflow: "hidden", flex: 1 }}>
-        {tab === "kasir" ? (
-          <CashierPage user={user} />
-        ) : (
-          <PengeluaranPage user={user} />
-        )}
+        {tab === "kasir" && <CashierPage user={user} />}
+        {tab === "riwayat" && <RiwayatPage mode="kasir" user={user} />}
+        {tab === "pengeluaran" && <PengeluaranPage user={user} />}
       </div>
 
       <nav className="bottom-nav">
         {[
           { key: "kasir", icon: <FiMonitor size={20} />, label: "Kasir" },
+          { key: "riwayat", icon: <FiClock size={20} />, label: "Riwayat" },
           {
             key: "pengeluaran",
             icon: <FiArrowDown size={20} />,

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { sb } from "../../config/supabase";
 import { fmtCurrency } from "../../utils/helpers";
-import { PRODUCT_CATEGORIES } from "../../config/app";
+import { PRODUCT_CATEGORIES, QRIS_IMAGE } from "../../config/app";
 import StrukModal from "../../components/StrukModal";
 import {
   FiSearch,
@@ -508,9 +508,11 @@ export default function KasirPage() {
                 setAmountPaid("");
               }}
             >
-              QRIS / Transfer
+              QRIS
             </button>
           </div>
+
+          {paymentMethod === "qris" && <QrisPanel total={total} />}
 
           {paymentMethod === "tunai" && (
             <div className="form-group" style={{ marginBottom: "16px" }}>
@@ -547,6 +549,8 @@ export default function KasirPage() {
                   borderTopColor: "#fff"
                 }}
               />
+            ) : paymentMethod === "qris" ? (
+              "Sudah dibayar"
             ) : (
               "Proses Pembayaran"
             )}
@@ -557,6 +561,53 @@ export default function KasirPage() {
       {strukTx && (
         <StrukModal tx={strukTx} onClose={() => setStrukTx(null)} />
       )}
+    </div>
+  );
+}
+
+// QRIS statis toko (GoPay Merchant). Kasir menekan "Sudah dibayar" setelah
+// melihat notifikasi pembayaran masuk di aplikasi GoPay Merchant.
+function QrisPanel({ total }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div
+      style={{
+        textAlign: "center",
+        border: "1px solid var(--border)",
+        borderRadius: "var(--radius)",
+        padding: 12,
+        marginBottom: 16
+      }}
+    >
+      {failed ? (
+        <div
+          style={{
+            fontSize: 13,
+            color: "var(--text-muted)",
+            padding: "24px 8px",
+            background: "var(--surface-2)",
+            borderRadius: "var(--radius-sm)"
+          }}
+        >
+          Taruh gambar QRIS toko di public/qris-gopay.png
+        </div>
+      ) : (
+        <img
+          src={QRIS_IMAGE}
+          alt="QRIS toko"
+          onError={() => setFailed(true)}
+          style={{ width: "100%", maxWidth: 260, height: "auto" }}
+        />
+      )}
+      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 8 }}>
+        Minta pelanggan bayar sebesar
+      </div>
+      <div style={{ fontSize: 30, fontWeight: 700, fontFamily: "DM Mono" }}>
+        {fmtCurrency(total)}
+      </div>
+      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+        Cek notifikasi GoPay Merchant, lalu tekan "Sudah dibayar".
+      </div>
     </div>
   );
 }
