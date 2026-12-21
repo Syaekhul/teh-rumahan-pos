@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { sb } from "./config/supabase";
+import { loadActiveProfile, INACTIVE_MSG } from "./utils/auth";
 import Login from "./pages/Login";
 import OwnerApp from "./pages/owner/OwnerApp";
 import CashierApp from "./pages/cashier/CashierApp";
@@ -7,34 +8,56 @@ import CashierApp from "./pages/cashier/CashierApp";
 function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
+
+    // Pastikan sesi milik akun yang terdaftar dan masih aktif.
+    const checkSession = async (session) => {
+      if (!session?.user) {
+        if (!cancelled) setUser(null);
+        return;
+      }
+      const profile = await loadActiveProfile(session.user.id);
+      if (cancelled) return;
+      if (!profile) {
+        await sb.auth.signOut();
+        setUser(null);
+        setAuthError(INACTIVE_MSG);
+        return;
+      }
+      setUser({ ...session.user, profile });
+    };
+
     // Cek session saat pertama kali dimuat
     sb.auth.getSession().then(async ({ data: { session } }) => {
-      if (session?.user) {
-        const { data: profile } = await sb
-          .from("profiles")
-          .select("*")
-          .eq("id", session.user.id)
-          .single();
-        setUser({ ...session.user, profile });
-      }
-      setLoading(false);
+      await checkSession(session);
+      if (!cancelled) setLoading(false);
     });
 
-    // Listener untuk perubahan session (misalnya login/logout)
-    const { data: listener } = sb.auth.onAuthStateChange(
-      async (event, session) => {
-        if (event === "SIGNED_OUT") {
-          setUser(null);
-        }
+    // Listener perubahan session. Panggilan Supabase di dalam callback
+    // ditunda dengan setTimeout agar tidak mengunci proses auth.
+    const { data: listener } = sb.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") {
+        setUser(null);
+      } else if (event === "TOKEN_REFRESHED") {
+        // Cek ulang status akun setiap token diperbarui.
+        setTimeout(() => checkSession(session), 0);
       }
-    );
+      // SIGNED_IN ditangani oleh halaman Login.
+    });
 
-    return () => listener.subscription.unsubscribe();
+    return () => {
+      cancelled = true;
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
-  const handleLogin = (u) => setUser(u);
+  const handleLogin = (u) => {
+    setAuthError("");
+    setUser(u);
+  };
 
   const handleLogout = async () => {
     await sb.auth.signOut();
@@ -50,7 +73,7 @@ function App() {
     );
 
   // Jika user belum login, tampilkan halaman login
-  if (!user) return <Login onLogin={handleLogin} />;
+  if (!user) return <Login onLogin={handleLogin} initialError={authError} />;
 
   // Jika user sudah login, tampilkan halaman sesuai role
   if (user.profile.role === "owner") {

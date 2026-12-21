@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { sb } from "../../config/supabase";
-import { fmtCurrency } from "../../utils/helpers";
+import { fmtCurrency, genTxNumber } from "../../utils/helpers";
 import {
   FiSearch,
   FiImage,
@@ -95,7 +95,7 @@ export default function KasirPage({ user }) {
     }
 
     setProcessing(true);
-    const txNumber = `TRX-${Date.now().toString().slice(-6)}`;
+    const txNumber = genTxNumber();
 
     const { data: txData, error: txError } = await sb
       .from("transactions")
@@ -103,6 +103,7 @@ export default function KasirPage({ user }) {
         transaction_number: txNumber,
         cashier_id: user.id,
         cashier_name: user.profile?.name || user.email,
+        subtotal: total,
         total: total,
         payment_method: paymentMethod,
         amount_paid: amount,
@@ -123,11 +124,21 @@ export default function KasirPage({ user }) {
       product_id: item.id,
       product_name: item.name,
       quantity: item.qty,
-      price: item.price,
+      product_price: item.price,
       subtotal: item.price * item.qty
     }));
 
-    await sb.from("transaction_items").insert(cartItems);
+    const { error: itemsError } = await sb
+      .from("transaction_items")
+      .insert(cartItems);
+
+    if (itemsError) {
+      alert(
+        `Transaksi ${txNumber} tercatat, tetapi rincian item gagal disimpan (${itemsError.message}). Segera laporkan nomor transaksi ini ke owner.`
+      );
+      setProcessing(false);
+      return;
+    }
 
     setSuccessMsg(
       `Transaksi ${txNumber} Berhasil! Kembalian: ${fmtCurrency(paymentMethod === "tunai" ? amount - total : 0)}`

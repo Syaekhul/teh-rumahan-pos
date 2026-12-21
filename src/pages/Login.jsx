@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { sb } from "../config/supabase";
+import { loadActiveProfile, INACTIVE_MSG } from "../utils/auth";
 import { FiEye, FiEyeOff } from "react-icons/fi";
 import { LuCupSoda } from "react-icons/lu";
 
-export default function Login({ onLogin }) {
+export default function Login({ onLogin, initialError = "" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -13,8 +14,23 @@ export default function Login({ onLogin }) {
   const [otp, setOtp] = useState("");
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
   const [successMsg, setSuccessMsg] = useState("");
+
+  // Pastikan akun punya profil yang aktif sebelum masuk aplikasi.
+  const finishLogin = async (authUser) => {
+    const profile = await loadActiveProfile(authUser.id);
+    if (!profile) {
+      await sb.auth.signOut();
+      setShowOTP(false);
+      setSuccessMsg("");
+      setError(INACTIVE_MSG);
+      setLoading(false);
+      return;
+    }
+    setLoading(false);
+    onLogin({ ...authUser, profile });
+  };
 
   // 1. Fungsi Handle Login
   const handleLogin = async (e) => {
@@ -35,6 +51,9 @@ export default function Login({ onLogin }) {
         setSuccessMsg(
           "Email belum diverifikasi. Kami telah mengirimkan kode OTP ke email Anda."
         );
+      } else if (error.message.toLowerCase().includes("banned")) {
+        // Akun kasir yang dinonaktifkan owner
+        setError(INACTIVE_MSG);
       } else {
         setError("Email atau password salah.");
       }
@@ -43,13 +62,7 @@ export default function Login({ onLogin }) {
     }
 
     // Jika login sukses (sudah terverifikasi)
-    const { data: profile } = await sb
-      .from("profiles")
-      .select("*")
-      .eq("id", data.user.id)
-      .single();
-    onLogin({ ...data.user, profile });
-    setLoading(false);
+    await finishLogin(data.user);
   };
 
   // 2. Fungsi Handle Verifikasi OTP
@@ -72,12 +85,8 @@ export default function Login({ onLogin }) {
 
     // Jika OTP benar, Supabase otomatis membuat sesi (session) login
     if (data.session) {
-      const { data: profile } = await sb
-        .from("profiles")
-        .select("*")
-        .eq("id", data.user.id)
-        .single();
-      onLogin({ ...data.user, profile });
+      await finishLogin(data.user);
+      return;
     }
     setLoading(false);
   };

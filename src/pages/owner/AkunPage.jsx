@@ -1,74 +1,105 @@
 import { useState, useEffect } from "react";
+import { FunctionsHttpError } from "@supabase/supabase-js";
 import { sb } from "../../config/supabase";
-import { FiCheck, FiPlus, FiTrash2, FiUsers, FiLogOut } from "react-icons/fi";
+import { FiCheck, FiPlus, FiUsers, FiLogOut } from "react-icons/fi";
+
+// Panggil Edge Function kelola-kasir dan kembalikan pesan error yang jelas.
+async function callKelolaKasir(body) {
+  const { data, error } = await sb.functions.invoke("kelola-kasir", { body });
+  if (error) {
+    let message = error.message || "Gagal menghubungi server.";
+    if (error instanceof FunctionsHttpError) {
+      try {
+        const payload = await error.context.json();
+        if (payload?.error) message = payload.error;
+      } catch {
+        // biarkan pesan bawaan
+      }
+    }
+    throw new Error(message);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
 
 export default function AkunPage({ user, onLogout }) {
   const [users, setUsers] = useState([]);
+  const [reloadKey, setReloadKey] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState(null);
-
-  const loadUsers = async () => {
-    const { data } = await sb.from("profiles").select("*").order("created_at");
-    setUsers(data || []);
-  };
+  const [statusTarget, setStatusTarget] = useState(null);
+  const [statusLoading, setStatusLoading] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
+    const loadUsers = async () => {
+      const { data, error } = await sb
+        .from("profiles")
+        .select("*")
+        .order("created_at");
+      if (cancelled) return;
+      if (error) setError("Gagal memuat daftar pengguna: " + error.message);
+      setUsers(data || []);
+    };
     loadUsers();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const reload = () => setReloadKey((k) => k + 1);
 
   const handleAddKasir = async () => {
-    if (!form.name || !form.email || !form.password) {
+    if (!form.name.trim() || !form.email.trim() || !form.password) {
       setError("Semua field wajib diisi.");
       return;
     }
-    if (form.password.length < 6) {
-      setError("Password minimal 6 karakter.");
+    if (form.password.length < 8) {
+      setError("Password minimal 8 karakter.");
       return;
     }
     setLoading(true);
     setError("");
     setSuccess("");
     try {
-      const { data: signUpData, error: signUpError } = await sb.auth.signUp({
-        email: form.email,
-        password: form.password,
-        options: { data: { name: form.name } }
+      await callKelolaKasir({
+        action: "create",
+        name: form.name.trim(),
+        email: form.email.trim(),
+        password: form.password
       });
-      if (signUpError) throw signUpError;
-      if (!signUpData?.user) throw new Error("Gagal membuat akun.");
-
-      const { error: profileError } = await sb.from("profiles").insert({
-        id: signUpData.user.id,
-        name: form.name,
-        role: "kasir"
-      });
-      if (profileError) throw profileError;
-
       setSuccess(
-        `Akun kasir "${form.name}" berhasil dibuat. Silahkan login dengan email dan password yang telah Anda buat untuk verifikasi.`
+        `Akun kasir "${form.name.trim()}" berhasil dibuat dan langsung bisa dipakai login.`
       );
       setForm({ name: "", email: "", password: "" });
       setShowForm(false);
-      loadUsers();
+      reload();
     } catch (e) {
       setError(e.message || "Gagal membuat akun kasir.");
     }
     setLoading(false);
   };
 
-  const handleDeleteKasir = async (u) => {
-    setDeleteTarget(null);
-    const { error } = await sb.from("profiles").delete().eq("id", u.id);
-    if (error) {
-      setError("Gagal menghapus: " + (error.message || error.code));
-    } else {
-      setSuccess(`Akun "${u.name}" berhasil dihapus.`);
+  const handleSetActive = async (u, active) => {
+    setStatusLoading(true);
+    setError("");
+    setSuccess("");
+    try {
+      await callKelolaKasir({ action: "set_active", id: u.id, active });
+      setSuccess(
+        active
+          ? `Akun "${u.name}" sudah diaktifkan kembali.`
+          : `Akun "${u.name}" sudah dinonaktifkan dan tidak bisa login.`
+      );
+    } catch (e) {
+      setError(e.message || "Gagal mengubah status akun.");
     }
-    loadUsers();
+    setStatusLoading(false);
+    setStatusTarget(null);
+    reload();
   };
 
   return (
@@ -99,6 +130,11 @@ export default function AkunPage({ user, onLogout }) {
           <FiCheck size={14} /> {success}
         </div>
       )}
+      {error && !showForm && (
+        <div className="alert alert-error" style={{ marginBottom: 12 }}>
+          {error}
+        </div>
+      )}
 
       <div className="card card-padded" style={{ marginBottom: 12 }}>
         <div
@@ -124,27 +160,46 @@ export default function AkunPage({ user, onLogout }) {
             Tambah Kasir
           </button>
         </div>
-        {users.map((u) => (
-          <div key={u.id} className="product-list-item">
-            <div className="product-list-info">
-              <div className="product-list-name">{u.name}</div>
-              <span
-                className={`badge ${u.role === "owner" ? "badge-green" : "badge-blue"}`}
-                style={{ marginTop: 4, display: "inline-flex" }}
-              >
-                {u.role === "owner" ? "Owner" : "kasir"}
-              </span>
+        {users.map((u) => {
+          const active = u.is_active !== false;
+          return (
+            <div key={u.id} className="product-list-item">
+              <div className="product-list-info">
+                <div
+                  className="product-list-name"
+                  style={{
+                    color: active ? "var(--text-primary)" : "var(--text-muted)"
+                  }}
+                >
+                  {u.name}
+                </div>
+                <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+                  <span
+                    className={`badge ${u.role === "owner" ? "badge-green" : "badge-blue"}`}
+                    style={{ display: "inline-flex" }}
+                  >
+                    {u.role === "owner" ? "Owner" : "Kasir"}
+                  </span>
+                  <span
+                    className={`badge ${active ? "badge-green" : "badge-red"}`}
+                    style={{ display: "inline-flex" }}
+                  >
+                    {active ? "Aktif" : "Nonaktif"}
+                  </span>
+                </div>
+              </div>
+              {u.role === "kasir" && (
+                <button
+                  className={`btn ${active ? "btn-danger" : "btn-secondary"} btn-sm`}
+                  onClick={() => setStatusTarget({ user: u, active: !active })}
+                  disabled={statusLoading}
+                >
+                  {active ? "Nonaktifkan" : "Aktifkan"}
+                </button>
+              )}
             </div>
-            {u.role === "kasir" && (
-              <button
-                className="btn btn-danger btn-sm"
-                onClick={() => setDeleteTarget(u)}
-              >
-                <FiTrash2 size={13} />
-              </button>
-            )}
-          </div>
-        ))}
+          );
+        })}
         {users.length === 0 && (
           <div className="empty-state" style={{ padding: "16px 0" }}>
             <p>Belum ada pengguna</p>
@@ -162,7 +217,9 @@ export default function AkunPage({ user, onLogout }) {
       {showForm && (
         <div
           className="modal-overlay"
-          onClick={(e) => e.target === e.currentTarget && setShowForm(false)}
+          onClick={(e) =>
+            e.target === e.currentTarget && !loading && setShowForm(false)
+          }
         >
           <div className="modal-sheet">
             <div className="modal-handle" />
@@ -196,9 +253,10 @@ export default function AkunPage({ user, onLogout }) {
               <input
                 className="form-input"
                 type="password"
-                placeholder="Minimal 6 karakter"
+                placeholder="Minimal 8 karakter"
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
+                autoComplete="new-password"
               />
             </div>
             <button
@@ -226,6 +284,7 @@ export default function AkunPage({ user, onLogout }) {
             <button
               className="btn btn-ghost btn-full mt-8"
               onClick={() => setShowForm(false)}
+              disabled={loading}
             >
               Batal
             </button>
@@ -233,11 +292,16 @@ export default function AkunPage({ user, onLogout }) {
         </div>
       )}
 
-      {deleteTarget && (
-        <div className="modal-overlay" onClick={() => setDeleteTarget(null)}>
+      {statusTarget && (
+        <div
+          className="modal-overlay"
+          onClick={() => !statusLoading && setStatusTarget(null)}
+        >
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="modal-handle" />
-            <div className="modal-title">Hapus Akun Kasir?</div>
+            <div className="modal-title">
+              {statusTarget.active ? "Aktifkan" : "Nonaktifkan"} Akun Kasir?
+            </div>
             <p
               style={{
                 fontSize: 14,
@@ -245,18 +309,36 @@ export default function AkunPage({ user, onLogout }) {
                 marginBottom: 20
               }}
             >
-              Akun <strong>{deleteTarget.name}</strong> akan dihapus dan tidak
-              bisa login lagi.
+              {statusTarget.active ? (
+                <>
+                  Akun <strong>{statusTarget.user.name}</strong> akan bisa login
+                  kembali.
+                </>
+              ) : (
+                <>
+                  Akun <strong>{statusTarget.user.name}</strong> tidak akan bisa
+                  login lagi. Riwayat transaksinya tetap tersimpan, dan akun ini
+                  bisa diaktifkan kembali kapan saja.
+                </>
+              )}
             </p>
             <button
-              className="btn btn-danger btn-full btn-lg"
-              onClick={() => handleDeleteKasir(deleteTarget)}
+              className={`btn ${statusTarget.active ? "btn-primary" : "btn-danger"} btn-full btn-lg`}
+              onClick={() =>
+                handleSetActive(statusTarget.user, statusTarget.active)
+              }
+              disabled={statusLoading}
             >
-              Ya, Hapus
+              {statusLoading
+                ? "Memproses..."
+                : statusTarget.active
+                  ? "Ya, Aktifkan"
+                  : "Ya, Nonaktifkan"}
             </button>
             <button
               className="btn btn-ghost btn-full mt-8"
-              onClick={() => setDeleteTarget(null)}
+              onClick={() => setStatusTarget(null)}
+              disabled={statusLoading}
             >
               Batal
             </button>
