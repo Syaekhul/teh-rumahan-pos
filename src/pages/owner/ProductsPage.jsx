@@ -24,15 +24,28 @@ export default function ProductsPage() {
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState("");
   const [loading, setLoading] = useState(false);
-
-  const load = async () => {
-    const { data } = await sb.from("products").select("*").order("name");
-    setProducts(data || []);
-  };
+  const [reloadKey, setReloadKey] = useState(0);
+  const [pageError, setPageError] = useState("");
+  const [formError, setFormError] = useState("");
 
   useEffect(() => {
-    load();
-  }, []);
+    let cancelled = false;
+    const loadProducts = async () => {
+      const { data, error } = await sb
+        .from("products")
+        .select("*")
+        .order("name");
+      if (cancelled) return;
+      if (error) setPageError("Gagal memuat produk: " + error.message);
+      setProducts(data || []);
+    };
+    loadProducts();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const reload = () => setReloadKey((k) => k + 1);
 
   const openForm = (p = null) => {
     setEditing(p);
@@ -55,6 +68,7 @@ export default function ProductsPage() {
     );
     setImageFile(null);
     setImagePreview(p?.image_url || "");
+    setFormError("");
     setShowForm(true);
   };
 
@@ -63,21 +77,31 @@ export default function ProductsPage() {
     if (file) {
       if (file.size > 2 * 1024 * 1024) {
         // Limit 2MB
-        alert("Ukuran gambar maksimal 2MB!");
+        setFormError("Ukuran gambar maksimal 2MB.");
         return;
       }
+      setFormError("");
       setImageFile(file);
       setImagePreview(URL.createObjectURL(file)); // Buat preview lokal
     }
   };
 
   const handleSave = async () => {
-    if (!form.name || !form.price) {
-      alert("Nama dan Harga wajib diisi!");
+    const name = form.name.trim();
+    const priceText = String(form.price).trim();
+    if (!name || !priceText) {
+      setFormError("Nama dan harga wajib diisi.");
       return;
     }
+    if (!/^\d+$/.test(priceText) || parseInt(priceText, 10) <= 0) {
+      setFormError("Harga harus berupa bilangan bulat lebih dari 0.");
+      return;
+    }
+    const price = parseInt(priceText, 10);
 
+    setFormError("");
     setLoading(true);
+    let uploadedPath = null;
     let finalImageUrl = form.image_url;
 
     // 1. Jika ada file gambar baru yang dipilih, upload ke Supabase Storage
@@ -91,10 +115,11 @@ export default function ProductsPage() {
         .upload(filePath, imageFile);
 
       if (uploadError) {
-        alert("Gagal mengunggah gambar: " + uploadError.message);
+        setFormError("Gagal mengunggah gambar: " + uploadError.message);
         setLoading(false);
         return;
       }
+      uploadedPath = filePath;
 
       // Ambil URL publik dari gambar yang baru diupload
       const { data: publicUrlData } = sb.storage
@@ -105,41 +130,64 @@ export default function ProductsPage() {
 
     // 2. Simpan data ke tabel database products
     const payload = {
-      name: form.name,
-      price: parseInt(form.price),
+      name,
+      price,
       category: form.category,
       is_active: form.is_active,
       image_url: finalImageUrl
     };
 
-    if (editing) {
-      await sb.from("products").update(payload).eq("id", editing.id);
-    } else {
-      await sb.from("products").insert(payload);
+    const { error: saveError } = editing
+      ? await sb.from("products").update(payload).eq("id", editing.id)
+      : await sb.from("products").insert(payload);
+
+    if (saveError) {
+      // Hapus gambar yang sudah terunggah agar tidak menjadi file yatim.
+      if (uploadedPath) {
+        await sb.storage.from("products").remove([uploadedPath]);
+      }
+      setFormError("Gagal menyimpan produk: " + saveError.message);
+      setLoading(false);
+      return;
     }
 
-    await load();
+    setPageError("");
+    reload();
     setShowForm(false);
     setLoading(false);
   };
 
   const handleToggle = async (p) => {
-    await sb
+    const { error } = await sb
       .from("products")
       .update({ is_active: !p.is_active })
       .eq("id", p.id);
-    load();
+    if (error) {
+      setPageError("Gagal mengubah status produk: " + error.message);
+    } else {
+      setPageError("");
+    }
+    reload();
   };
 
   const handleDelete = async (id) => {
     if (
       !confirm(
-        "Hapus produk ini? (Data transaksi terkait mungkin akan terpengaruh jika tidak diset relasinya)"
+        "Hapus produk ini? Produk yang sudah pernah terjual tidak bisa dihapus, hanya bisa dinonaktifkan."
       )
     )
       return;
-    await sb.from("products").delete().eq("id", id);
-    load();
+    const { error } = await sb.from("products").delete().eq("id", id);
+    if (error) {
+      setPageError(
+        error.code === "23503"
+          ? "Produk ini sudah pernah terjual sehingga tidak bisa dihapus. Nonaktifkan saja agar tidak tampil di kasir."
+          : "Gagal menghapus produk: " + error.message
+      );
+    } else {
+      setPageError("");
+    }
+    reload();
   };
 
   return (
@@ -158,6 +206,12 @@ export default function ProductsPage() {
           Tambah
         </button>
       </div>
+
+      {pageError && (
+        <div className="alert alert-error" style={{ marginBottom: 12 }}>
+          {pageError}
+        </div>
+      )}
 
       <div className="card card-padded">
         {products.map((p) => (
@@ -276,6 +330,12 @@ export default function ProductsPage() {
             <div className="modal-title">
               {editing ? "Edit Produk" : "Tambah Produk"}
             </div>
+
+            {formError && (
+              <div className="alert alert-error" style={{ marginBottom: 12 }}>
+                {formError}
+              </div>
+            )}
 
             {/* Bagian Upload Gambar */}
             <div

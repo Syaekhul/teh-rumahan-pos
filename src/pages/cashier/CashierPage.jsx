@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { sb } from "../../config/supabase";
-import { fmtCurrency, genTxNumber } from "../../utils/helpers";
+import { fmtCurrency } from "../../utils/helpers";
 import {
   FiSearch,
   FiImage,
@@ -11,7 +11,7 @@ import {
   FiCheckCircle
 } from "react-icons/fi";
 
-export default function KasirPage({ user }) {
+export default function KasirPage() {
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -23,6 +23,7 @@ export default function KasirPage({ user }) {
   const [amountPaid, setAmountPaid] = useState("");
   const [processing, setProcessing] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
   const categories = ["Semua", "Minuman", "Makanan", "Lainnya"];
 
@@ -84,64 +85,39 @@ export default function KasirPage({ user }) {
   // Fungsi Pembayaran
   const handleCheckout = async () => {
     if (cart.length === 0) return;
+    setErrorMsg("");
 
     const amount =
       paymentMethod === "tunai"
         ? parseInt(String(amountPaid).replace(/\D/g, ""), 10) || 0
         : total;
     if (paymentMethod === "tunai" && amount < total) {
-      alert("Nominal uang tunai kurang dari total pesanan!");
+      setErrorMsg("Nominal uang tunai kurang dari total pesanan.");
       return;
     }
 
     setProcessing(true);
-    const txNumber = genTxNumber();
 
-    const { data: txData, error: txError } = await sb
-      .from("transactions")
-      .insert({
-        transaction_number: txNumber,
-        cashier_id: user.id,
-        cashier_name: user.profile?.name || user.email,
-        subtotal: total,
-        total: total,
-        payment_method: paymentMethod,
-        amount_paid: amount,
-        change_amount: paymentMethod === "tunai" ? amount - total : 0,
-        status: "completed"
-      })
-      .select()
-      .single();
+    // Transaksi dan item disimpan sekaligus di server; harga diambil dari
+    // database, bukan dari keranjang.
+    const { data: tx, error } = await sb.rpc("create_transaction", {
+      p_items: cart.map((item) => ({ product_id: item.id, quantity: item.qty })),
+      p_payment_method: paymentMethod,
+      p_amount_paid: paymentMethod === "tunai" ? amount : null
+    });
 
-    if (txError) {
-      alert("Gagal memproses transaksi: " + txError.message);
-      setProcessing(false);
-      return;
-    }
-
-    const cartItems = cart.map((item) => ({
-      transaction_id: txData.id,
-      product_id: item.id,
-      product_name: item.name,
-      quantity: item.qty,
-      product_price: item.price,
-      subtotal: item.price * item.qty
-    }));
-
-    const { error: itemsError } = await sb
-      .from("transaction_items")
-      .insert(cartItems);
-
-    if (itemsError) {
-      alert(
-        `Transaksi ${txNumber} tercatat, tetapi rincian item gagal disimpan (${itemsError.message}). Segera laporkan nomor transaksi ini ke owner.`
+    if (error || !tx) {
+      console.error("[kasir] create_transaction gagal:", error);
+      setErrorMsg(
+        "Transaksi gagal disimpan: " +
+          (error?.message || "tidak ada respons dari server.")
       );
       setProcessing(false);
       return;
     }
 
     setSuccessMsg(
-      `Transaksi ${txNumber} Berhasil! Kembalian: ${fmtCurrency(paymentMethod === "tunai" ? amount - total : 0)}`
+      `Transaksi ${tx.transaction_number} Berhasil! Kembalian: ${fmtCurrency(tx.change_amount || 0)}`
     );
     setCart([]);
     setAmountPaid("");
@@ -380,6 +356,12 @@ export default function KasirPage({ user }) {
               }}
             >
               <FiCheckCircle size={16} /> {successMsg}
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="alert alert-error" style={{ marginBottom: "16px" }}>
+              {errorMsg}
             </div>
           )}
 
