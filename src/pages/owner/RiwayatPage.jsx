@@ -1,49 +1,75 @@
 import { useState, useEffect } from "react";
 import { sb } from "../../config/supabase";
 import { fmtCurrency, fmtDate, fmtTime } from "../../utils/helpers";
+import { filterRangeWIB } from "../../utils/date";
+import { fetchAll } from "../../utils/fetchAll";
 import { FiX } from "react-icons/fi";
 import { FaReceipt } from "react-icons/fa";
 import StrukModal from "../../components/StrukModal";
+import Notice from "../../components/Notice";
+import ConfirmModal from "../../components/ConfirmModal";
 
 export default function RiwayatPage() {
-  const [transactions, setTransactions] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("hari");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [result, setResult] = useState({ key: null, transactions: [] });
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
   const [strukTarget, setStrukTarget] = useState(null);
 
-  const load = async () => {
-    setLoading(true);
-    const now = new Date();
-    let from = new Date();
-    if (filter === "hari") {
-      from.setHours(0, 0, 0, 0);
-    } else if (filter === "minggu") {
-      from.setDate(now.getDate() - 7);
-    } else {
-      from.setDate(1);
-      from.setHours(0, 0, 0, 0);
-    }
-    const { data } = await sb
-      .from("transactions")
-      .select("*, transaction_items(*)")
-      .gte("created_at", from.toISOString())
-      .order("created_at", { ascending: false });
-    setTransactions(data || []);
-    setLoading(false);
-  };
+  const queryKey = `${filter}|${reloadKey}`;
+  const loading = result.key !== queryKey;
+  const transactions = result.transactions;
 
   useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      const range = filterRangeWIB(queryKey.split("|")[0]);
+      const { data, error } = await fetchAll(() =>
+        sb
+          .from("transactions")
+          .select("*, transaction_items(*)")
+          .gte("created_at", range.from)
+          .lt("created_at", range.to)
+          .order("created_at", { ascending: false })
+          .order("id")
+      );
+      if (cancelled) return;
+      if (error) {
+        console.error("[riwayat] gagal memuat:", error);
+        setError("Gagal memuat riwayat: " + error.message);
+      }
+      setResult({ key: queryKey, transactions: data || [] });
+    };
     load();
-  }, [filter]);
+    return () => {
+      cancelled = true;
+    };
+  }, [queryKey]);
 
   const handleCancel = async (tx) => {
-    setCancelTarget(null);
-    await sb
+    setCancelling(true);
+    setError("");
+    setSuccess("");
+    const { data, error } = await sb
       .from("transactions")
       .update({ status: "cancelled" })
-      .eq("id", tx.id);
-    load();
+      .eq("id", tx.id)
+      .select("id");
+    setCancelling(false);
+    setCancelTarget(null);
+    if (error || !data?.length) {
+      console.error("[riwayat] gagal membatalkan:", error);
+      setError(
+        "Gagal membatalkan transaksi" +
+          (error ? ": " + error.message : " (tidak ada izin atau data tidak ditemukan).")
+      );
+      return;
+    }
+    setSuccess(`Transaksi ${tx.transaction_number} sudah dibatalkan.`);
+    setReloadKey((k) => k + 1);
   };
 
   const activeTotal = transactions
@@ -73,6 +99,11 @@ export default function RiwayatPage() {
           </button>
         ))}
       </div>
+
+      <Notice onClose={() => setError("")}>{error}</Notice>
+      <Notice type="success" onClose={() => setSuccess("")}>
+        {success}
+      </Notice>
 
       {!loading && (
         <div
@@ -202,43 +233,22 @@ export default function RiwayatPage() {
       )}
 
       {cancelTarget && (
-        <div className="modal-overlay" onClick={() => setCancelTarget(null)}>
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-handle" />
-            <div className="modal-title">Batalkan Transaksi?</div>
-            <p
-              style={{
-                fontSize: 14,
-                color: "var(--text-secondary)",
-                marginBottom: 8
-              }}
-            >
-              Transaksi <strong>{cancelTarget.transaction_number}</strong> akan
-              ditandai sebagai dibatalkan.
-            </p>
-            <p
-              style={{
-                fontSize: 13,
-                color: "var(--text-muted)",
-                marginBottom: 20
-              }}
-            >
-              Total: {fmtCurrency(cancelTarget.total)}
-            </p>
-            <button
-              className="btn btn-danger btn-full btn-lg"
-              onClick={() => handleCancel(cancelTarget)}
-            >
-              Ya, Batalkan
-            </button>
-            <button
-              className="btn btn-ghost btn-full mt-8"
-              onClick={() => setCancelTarget(null)}
-            >
-              Kembali
-            </button>
-          </div>
-        </div>
+        <ConfirmModal
+          title="Batalkan Transaksi?"
+          confirmLabel="Ya, Batalkan"
+          cancelLabel="Kembali"
+          loading={cancelling}
+          onConfirm={() => handleCancel(cancelTarget)}
+          onCancel={() => setCancelTarget(null)}
+        >
+          <p style={{ marginBottom: 8 }}>
+            Transaksi <strong>{cancelTarget.transaction_number}</strong> akan
+            ditandai sebagai dibatalkan dan tidak dihitung di laporan.
+          </p>
+          <p style={{ fontSize: 13, color: "var(--text-muted)" }}>
+            Total: {fmtCurrency(cancelTarget.total)}
+          </p>
+        </ConfirmModal>
       )}
 
       {strukTarget && (

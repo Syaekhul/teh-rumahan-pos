@@ -4,6 +4,7 @@ import {
   FiArrowDown,
   FiFileText,
   FiBox,
+  FiClock,
   FiUser
 } from "react-icons/fi";
 import DashboardPage from "./DashboardPage";
@@ -53,6 +54,7 @@ export default function OwnerApp({ user, onLogout }) {
             label: "Keluar"
           },
           { key: "laporan", icon: <FiFileText size={20} />, label: "Laporan" },
+          { key: "riwayat", icon: <FiClock size={20} />, label: "Riwayat" },
           { key: "products", icon: <FiBox size={20} />, label: "Produk" },
           { key: "akun", icon: <FiUser size={20} />, label: "Akun" }
         ].map((n) => (

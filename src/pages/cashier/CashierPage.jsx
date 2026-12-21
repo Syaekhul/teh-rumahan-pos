@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { sb } from "../../config/supabase";
 import { fmtCurrency } from "../../utils/helpers";
+import { PRODUCT_CATEGORIES } from "../../config/app";
+import StrukModal from "../../components/StrukModal";
 import {
   FiSearch,
   FiImage,
@@ -24,16 +26,21 @@ export default function KasirPage() {
   const [processing, setProcessing] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [strukTx, setStrukTx] = useState(null);
 
-  const categories = ["Semua", "Minuman", "Makanan", "Lainnya"];
+  const categories = ["Semua", ...PRODUCT_CATEGORIES];
 
   useEffect(() => {
     const loadProducts = async () => {
-      const { data } = await sb
+      const { data, error } = await sb
         .from("products")
         .select("*")
         .eq("is_active", true)
         .order("name");
+      if (error) {
+        console.error("[kasir] gagal memuat produk:", error);
+        setErrorMsg("Gagal memuat daftar produk: " + error.message);
+      }
       setProducts(data || []);
       setLoading(false);
     };
@@ -84,7 +91,7 @@ export default function KasirPage() {
 
   // Fungsi Pembayaran
   const handleCheckout = async () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || processing) return;
     setErrorMsg("");
 
     const amount =
@@ -122,6 +129,7 @@ export default function KasirPage() {
     setCart([]);
     setAmountPaid("");
     setProcessing(false);
+    setStrukTx(tx);
 
     setTimeout(() => setSuccessMsg(""), 5000);
   };
@@ -545,6 +553,10 @@ export default function KasirPage() {
           </button>
         </div>
       </div>
+
+      {strukTx && (
+        <StrukModal tx={strukTx} onClose={() => setStrukTx(null)} />
+      )}
     </div>
   );
 }

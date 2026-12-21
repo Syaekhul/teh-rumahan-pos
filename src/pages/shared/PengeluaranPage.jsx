@@ -1,59 +1,62 @@
 import { useState, useEffect } from "react";
 import { sb } from "../../config/supabase";
-import { fmtCurrency, fmtTime } from "../../utils/helpers";
+import { fmtCurrency, fmtDate, fmtTime } from "../../utils/helpers";
+import { filterRangeWIB } from "../../utils/date";
+import { fetchAll } from "../../utils/fetchAll";
+import { EXPENSE_CATEGORIES } from "../../config/app";
 import { FiPlus, FiTrash2, FiArrowDown } from "react-icons/fi";
+import Notice from "../../components/Notice";
+import ConfirmModal from "../../components/ConfirmModal";
 
-const EXPENSE_CATEGORIES = [
-  "Es batu",
-  "Cup / wadah",
-  "Plastik",
-  "Teh / bahan baku",
-  "Lainnya"
-];
+const EMPTY_FORM = { name: "", category: EXPENSE_CATEGORIES[0], amount: "" };
 
 export default function PengeluaranPage({ user }) {
   const isOwner = user.profile?.role === "owner";
-  const [expenses, setExpenses] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({
-    name: "",
-    category: "Es batu",
-    amount: ""
-  });
-  const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState("hari");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [result, setResult] = useState({ key: null, expenses: [] });
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
+  const [pageError, setPageError] = useState("");
 
-  const load = async () => {
-    setLoading(true);
-    const now = new Date();
-    let from = new Date();
-    if (filter === "hari") {
-      from.setHours(0, 0, 0, 0);
-    } else if (filter === "minggu") {
-      from.setDate(now.getDate() - 7);
-    } else {
-      from.setDate(1);
-      from.setHours(0, 0, 0, 0);
-    }
-
-    const { data } = await sb
-      .from("expenses")
-      .select("*")
-      .gte("created_at", from.toISOString())
-      .order("created_at", { ascending: false });
-
-    setExpenses(data || []);
-    setLoading(false);
-  };
+  const queryKey = `${filter}|${reloadKey}`;
+  const loading = result.key !== queryKey;
+  const expenses = result.expenses;
 
   useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      const range = filterRangeWIB(queryKey.split("|")[0]);
+      const { data, error } = await fetchAll(() =>
+        sb
+          .from("expenses")
+          .select("*")
+          .gte("created_at", range.from)
+          .lt("created_at", range.to)
+          .order("created_at", { ascending: false })
+          .order("id")
+      );
+      if (cancelled) return;
+      if (error) {
+        console.error("[pengeluaran] gagal memuat:", error);
+        setPageError("Gagal memuat pengeluaran: " + error.message);
+      }
+      setResult({ key: queryKey, expenses: data || [] });
+    };
     load();
-  }, [filter]);
+    return () => {
+      cancelled = true;
+    };
+  }, [queryKey]);
+
+  const reload = () => setReloadKey((k) => k + 1);
 
   const handleSave = async () => {
+    if (saving) return;
     if (!form.name.trim() || !form.amount) {
       setError("Nama dan nominal wajib diisi.");
       return;
@@ -76,21 +79,41 @@ export default function PengeluaranPage({ user }) {
     });
 
     if (err) {
+      console.error("[pengeluaran] gagal menyimpan:", err);
       setError("Gagal menyimpan: " + err.message);
       setSaving(false);
       return;
     }
 
-    setForm({ name: "", category: "Es batu", amount: "" });
+    setForm(EMPTY_FORM);
     setShowForm(false);
-    load();
     setSaving(false);
+    setPageError("");
+    reload();
   };
 
   const handleDelete = async (exp) => {
+    setDeleting(true);
+    const { data, error: err } = await sb
+      .from("expenses")
+      .delete()
+      .eq("id", exp.id)
+      .select("id");
+    setDeleting(false);
     setDeleteTarget(null);
-    await sb.from("expenses").delete().eq("id", exp.id);
-    load();
+    if (err || !data?.length) {
+      // RLS tidak memunculkan error saat tidak berhak; cek jumlah baris terhapus.
+      console.error("[pengeluaran] gagal menghapus:", err);
+      setPageError(
+        "Gagal menghapus pengeluaran" +
+          (err
+            ? ": " + err.message
+            : " (tidak ada izin atau data sudah tidak ada).")
+      );
+    } else {
+      setPageError("");
+    }
+    reload();
   };
 
   const totalExpense = expenses.reduce((s, e) => s + e.amount, 0);
@@ -141,6 +164,8 @@ export default function PengeluaranPage({ user }) {
           </button>
         ))}
       </div>
+
+      <Notice onClose={() => setPageError("")}>{pageError}</Notice>
 
       {!loading && (
         <div
@@ -252,7 +277,10 @@ export default function PengeluaranPage({ user }) {
                       {exp.category}
                     </span>
                     <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                      {exp.noted_by_name} · {fmtTime(exp.created_at)}
+                      {exp.noted_by_name} ·{" "}
+                      {filter === "hari"
+                        ? fmtTime(exp.created_at)
+                        : `${fmtDate(exp.created_at)} ${fmtTime(exp.created_at)}`}
                     </span>
                   </div>
                 </div>
@@ -286,16 +314,14 @@ export default function PengeluaranPage({ user }) {
       {showForm && (
         <div
           className="modal-overlay"
-          onClick={(e) => e.target === e.currentTarget && setShowForm(false)}
+          onClick={(e) =>
+            e.target === e.currentTarget && !saving && setShowForm(false)
+          }
         >
           <div className="modal-sheet">
             <div className="modal-handle" />
             <div className="modal-title">Catat Pengeluaran</div>
-            {error && (
-              <div className="alert alert-error" style={{ marginBottom: 12 }}>
-                {error}
-              </div>
-            )}
+            <Notice>{error}</Notice>
             <div className="form-group">
               <label className="form-label">Kategori</label>
               <select
@@ -354,6 +380,7 @@ export default function PengeluaranPage({ user }) {
             <button
               className="btn btn-ghost btn-full mt-8"
               onClick={() => setShowForm(false)}
+              disabled={saving}
             >
               Batal
             </button>
@@ -362,44 +389,27 @@ export default function PengeluaranPage({ user }) {
       )}
 
       {deleteTarget && (
-        <div className="modal-overlay" onClick={() => setDeleteTarget(null)}>
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-handle" />
-            <div className="modal-title">Hapus Pengeluaran?</div>
-            <p
-              style={{
-                fontSize: 14,
-                color: "var(--text-secondary)",
-                marginBottom: 6
-              }}
-            >
-              <strong>{deleteTarget.name}</strong>
-            </p>
-            <p
-              style={{
-                fontSize: 16,
-                fontWeight: 700,
-                fontFamily: "DM Mono",
-                color: "var(--red)",
-                marginBottom: 20
-              }}
-            >
-              {fmtCurrency(deleteTarget.amount)}
-            </p>
-            <button
-              className="btn btn-danger btn-full btn-lg"
-              onClick={() => handleDelete(deleteTarget)}
-            >
-              Ya, Hapus
-            </button>
-            <button
-              className="btn btn-ghost btn-full mt-8"
-              onClick={() => setDeleteTarget(null)}
-            >
-              Batal
-            </button>
-          </div>
-        </div>
+        <ConfirmModal
+          title="Hapus Pengeluaran?"
+          confirmLabel="Ya, Hapus"
+          loading={deleting}
+          onConfirm={() => handleDelete(deleteTarget)}
+          onCancel={() => setDeleteTarget(null)}
+        >
+          <p style={{ marginBottom: 6 }}>
+            <strong>{deleteTarget.name}</strong>
+          </p>
+          <p
+            style={{
+              fontSize: 16,
+              fontWeight: 700,
+              fontFamily: "DM Mono",
+              color: "var(--red)"
+            }}
+          >
+            {fmtCurrency(deleteTarget.amount)}
+          </p>
+        </ConfirmModal>
       )}
     </div>
   );
