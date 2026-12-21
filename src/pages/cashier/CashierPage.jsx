@@ -1,607 +1,557 @@
 import { useState, useEffect } from "react";
 import { sb } from "../../config/supabase";
-import { fmtCurrency, fmt, genTxNumber } from "../../utils/helpers";
-import { FiCheck, FiBox, FiChevronDown, FiChevronUp } from "react-icons/fi";
-import { FaReceipt, FaWallet, FaQrcode } from "react-icons/fa";
+import { fmtCurrency } from "../../utils/helpers";
+import {
+  FiSearch,
+  FiImage,
+  FiPlus,
+  FiMinus,
+  FiTrash2,
+  FiShoppingCart,
+  FiCheckCircle
+} from "react-icons/fi";
 
-export default function CashierPage({ user }) {
+export default function KasirPage({ user }) {
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
-  const [cartOpen, setCartOpen] = useState(false);
-  const [showPayment, setShowPayment] = useState(false);
-  const [showSuccess, setShowSuccess] = useState(false);
-  const [successData, setSuccessData] = useState(null);
-  const [strukSuccess, setStrukSuccess] = useState(false);
-  const [payMethod, setPayMethod] = useState("tunai");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeCategory, setActiveCategory] = useState("Semua");
+  const [loading, setLoading] = useState(true);
+
+  // Checkout states
+  const [paymentMethod, setPaymentMethod] = useState("tunai");
   const [amountPaid, setAmountPaid] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [successMsg, setSuccessMsg] = useState("");
+
+  const categories = ["Semua", "Minuman", "Makanan", "Lainnya"];
 
   useEffect(() => {
-    sb.from("products")
-      .select("*")
-      .eq("is_active", true)
-      .order("name")
-      .then(({ data }) => setProducts(data || []));
+    const loadProducts = async () => {
+      const { data } = await sb
+        .from("products")
+        .select("*")
+        .eq("is_active", true)
+        .order("name");
+      setProducts(data || []);
+      setLoading(false);
+    };
+    loadProducts();
   }, []);
 
+  // Filter produk berdasarkan kategori dan pencarian
+  const filteredProducts = products.filter((p) => {
+    const matchCategory =
+      activeCategory === "Semua" || p.category === activeCategory;
+    const matchSearch = p.name
+      .toLowerCase()
+      .includes(searchQuery.toLowerCase());
+    return matchCategory && matchSearch;
+  });
+
+  // Fungsi Keranjang
   const addToCart = (product) => {
     setCart((prev) => {
-      const ex = prev.find((i) => i.id === product.id);
-      if (ex)
-        return prev.map((i) =>
-          i.id === product.id ? { ...i, qty: i.qty + 1 } : i
+      const exists = prev.find((item) => item.id === product.id);
+      if (exists) {
+        return prev.map((item) =>
+          item.id === product.id ? { ...item, qty: item.qty + 1 } : item
         );
+      }
       return [...prev, { ...product, qty: 1 }];
     });
   };
 
   const updateQty = (id, delta) => {
     setCart((prev) =>
-      prev
-        .map((i) => (i.id === id ? { ...i, qty: i.qty + delta } : i))
-        .filter((i) => i.qty > 0)
+      prev.map((item) => {
+        if (item.id === id) {
+          const newQty = item.qty + delta;
+          return newQty > 0 ? { ...item, qty: newQty } : item;
+        }
+        return item;
+      })
     );
   };
 
-  const totalItems = cart.reduce((s, i) => s + i.qty, 0);
-  const subtotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
-  const paid = parseInt(amountPaid.replace(/\D/g, "")) || 0;
-  const change = paid - subtotal;
+  const removeFromCart = (id) => {
+    setCart((prev) => prev.filter((item) => item.id !== id));
+  };
 
+  const total = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const totalItems = cart.reduce((sum, item) => sum + item.qty, 0);
+
+  // Fungsi Pembayaran
   const handleCheckout = async () => {
     if (cart.length === 0) return;
-    const paidNum = parseInt(String(amountPaid).replace(/\D/g, ""), 10) || 0;
-    if (payMethod === "tunai" && paidNum < subtotal) return;
 
-    setLoading(true);
-    try {
-      const txNum = genTxNumber();
-      const { data: tx, error: txError } = await sb
-        .from("transactions")
-        .insert({
-          transaction_number: txNum,
-          cashier_id: user.id,
-          cashier_name: user.profile?.name || user.email,
-          payment_method: payMethod,
-          subtotal: subtotal,
-          total: subtotal,
-          amount_paid: payMethod === "tunai" ? paidNum : subtotal,
-          change_amount:
-            payMethod === "tunai" ? Math.max(0, paidNum - subtotal) : 0,
-          status: "completed"
-        })
-        .select()
-        .single();
-
-      if (txError) {
-        alert("Gagal: " + (txError.message || txError.code));
-        setLoading(false);
-        return;
-      }
-
-      await sb.from("transaction_items").insert(
-        cart.map((i) => ({
-          transaction_id: tx.id,
-          product_id: i.id,
-          product_name: i.name,
-          product_price: i.price,
-          quantity: i.qty,
-          subtotal: i.price * i.qty
-        }))
-      );
-
-      const txData = {
-        txNum,
-        total: subtotal,
-        change: payMethod === "tunai" ? Math.max(0, paidNum - subtotal) : 0,
-        payMethod,
-        amountPaid: paidNum,
-        items: [...cart]
-      };
-      setSuccessData(txData);
-
-      setCart([]);
-      setShowPayment(false);
-      setShowSuccess(true);
-      setAmountPaid("");
-    } catch (e) {
-      alert("Error: " + e.message);
+    const amount =
+      paymentMethod === "tunai"
+        ? parseInt(String(amountPaid).replace(/\D/g, ""), 10) || 0
+        : total;
+    if (paymentMethod === "tunai" && amount < total) {
+      alert("Nominal uang tunai kurang dari total pesanan!");
+      return;
     }
-    setLoading(false);
+
+    setProcessing(true);
+    const txNumber = `TRX-${Date.now().toString().slice(-6)}`;
+
+    const { data: txData, error: txError } = await sb
+      .from("transactions")
+      .insert({
+        transaction_number: txNumber,
+        cashier_id: user.id,
+        cashier_name: user.profile?.name || user.email,
+        total: total,
+        payment_method: paymentMethod,
+        amount_paid: amount,
+        change_amount: paymentMethod === "tunai" ? amount - total : 0,
+        status: "completed"
+      })
+      .select()
+      .single();
+
+    if (txError) {
+      alert("Gagal memproses transaksi: " + txError.message);
+      setProcessing(false);
+      return;
+    }
+
+    const cartItems = cart.map((item) => ({
+      transaction_id: txData.id,
+      product_id: item.id,
+      product_name: item.name,
+      quantity: item.qty,
+      price: item.price,
+      subtotal: item.price * item.qty
+    }));
+
+    await sb.from("transaction_items").insert(cartItems);
+
+    setSuccessMsg(
+      `Transaksi ${txNumber} Berhasil! Kembalian: ${fmtCurrency(paymentMethod === "tunai" ? amount - total : 0)}`
+    );
+    setCart([]);
+    setAmountPaid("");
+    setProcessing(false);
+
+    setTimeout(() => setSuccessMsg(""), 5000);
   };
 
-  // --- Render Mode Sukses / Struk ---
-  if (showSuccess && successData) {
-    if (strukSuccess) {
-      return (
-        <div className="page" style={{ overflow: "auto" }}>
-          <div
-            style={{ padding: "24px 20px", maxWidth: 400, margin: "0 auto" }}
-          >
-            <div style={{ textAlign: "center", marginBottom: 20 }}>
-              <div style={{ fontWeight: 700, fontSize: 18 }}>Es Teh Jumbo</div>
-              <div
-                style={{
-                  fontSize: 13,
-                  color: "var(--text-muted)",
-                  marginTop: 2
-                }}
-              >
-                {new Date().toLocaleDateString("id-ID", {
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric"
-                })}{" "}
-                {new Date().toLocaleTimeString("id-ID", {
-                  hour: "2-digit",
-                  minute: "2-digit"
-                })}
-              </div>
-              <div
-                style={{
-                  fontSize: 11,
-                  color: "var(--text-muted)",
-                  fontFamily: "DM Mono"
-                }}
-              >
-                {successData.txNum}
-              </div>
-            </div>
-            <div
+  return (
+    <div
+      className="page-content"
+      style={{
+        display: "flex",
+        gap: "20px",
+        height: "100%",
+        padding: "16px",
+        overflow: "hidden",
+        maxWidth: "1200px",
+        margin: "0 auto"
+      }}
+    >
+      {/* BAGIAN KIRI: DAFTAR PRODUK */}
+      <div
+        style={{
+          flex: "1 1 65%",
+          display: "flex",
+          flexDirection: "column",
+          height: "100%",
+          overflow: "hidden"
+        }}
+      >
+        {/* Header Kiri: Search & Tabs */}
+        <div style={{ marginBottom: "16px" }}>
+          <div style={{ position: "relative", marginBottom: "12px" }}>
+            <FiSearch
               style={{
-                borderTop: "1px dashed var(--border)",
-                borderBottom: "1px dashed var(--border)",
-                padding: "12px 0",
-                marginBottom: 12
+                position: "absolute",
+                left: "12px",
+                top: "50%",
+                transform: "translateY(-50%)",
+                color: "var(--text-muted)"
               }}
-            >
-              {successData.items?.map((item, i) => (
-                <div
-                  key={i}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    fontSize: 14,
-                    marginBottom: 6
-                  }}
-                >
-                  <span>
-                    {item.name} x{item.qty}
-                  </span>
-                  <span style={{ fontFamily: "DM Mono" }}>
-                    {fmtCurrency(item.price * item.qty)}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <div
+              size={18}
+            />
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Cari menu (cth: Es Teh Manis)..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
               style={{
-                display: "flex",
-                justifyContent: "space-between",
-                fontSize: 13,
-                marginBottom: 6
+                paddingLeft: "38px",
+                borderRadius: "100px",
+                border: "1px solid var(--border)"
               }}
-            >
-              <span style={{ color: "var(--text-secondary)" }}>
-                Metode Bayar
-              </span>
-              <span style={{ fontWeight: 600 }}>
-                {successData.payMethod === "qris" ? "QRIS / Transfer" : "Tunai"}
-              </span>
-            </div>
-            {successData.payMethod === "tunai" && (
-              <>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    fontSize: 13,
-                    marginBottom: 4
-                  }}
-                >
-                  <span style={{ color: "var(--text-secondary)" }}>
-                    Uang Diterima
-                  </span>
-                  <span style={{ fontFamily: "DM Mono" }}>
-                    {fmtCurrency(successData.amountPaid)}
-                  </span>
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    fontSize: 13,
-                    marginBottom: 4
-                  }}
-                >
-                  <span style={{ color: "var(--text-secondary)" }}>
-                    Kembalian
-                  </span>
-                  <span
-                    style={{
-                      fontFamily: "DM Mono",
-                      color: "var(--green)",
-                      fontWeight: 700
-                    }}
-                  >
-                    {fmtCurrency(successData.change)}
-                  </span>
-                </div>
-              </>
-            )}
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                fontSize: 18,
-                fontWeight: 700,
-                borderTop: "1px solid var(--border)",
-                paddingTop: 10,
-                marginTop: 8,
-                marginBottom: 24
-              }}
-            >
-              <span>Total</span>
-              <span style={{ fontFamily: "DM Mono" }}>
-                {fmtCurrency(successData.total)}
-              </span>
-            </div>
-            <button
-              className="btn btn-primary btn-full btn-lg"
-              onClick={() => {
-                setShowSuccess(false);
-                setStrukSuccess(false);
-              }}
-            >
-              Transaksi Baru
-            </button>
+            />
           </div>
-        </div>
-      );
-    }
 
-    return (
-      <div className="page" style={{ justifyContent: "center" }}>
-        <div className="success-screen">
-          <div className="success-icon">
-            <FiCheck size={28} color="var(--green)" />
-          </div>
-          <div className="success-title">Transaksi Berhasil</div>
-          <div className="success-sub">{successData.txNum}</div>
           <div
+            className="tabs"
             style={{
-              background: "var(--surface)",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius)",
-              padding: "16px",
-              marginBottom: 24,
-              textAlign: "left"
+              display: "flex",
+              gap: "8px",
+              overflowX: "auto",
+              paddingBottom: "4px"
             }}
           >
-            <div className="summary-row">
-              <span className="summary-label">Total</span>
-              <span className="summary-value">
-                {fmtCurrency(successData.total)}
-              </span>
-            </div>
-            <div className="summary-row">
-              <span className="summary-label">Metode</span>
-              <span
-                className="summary-value"
-                style={{ textTransform: "capitalize" }}
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                className={`tab-btn ${activeCategory === cat ? "active" : ""}`}
+                onClick={() => setActiveCategory(cat)}
+                style={{
+                  whiteSpace: "nowrap",
+                  borderRadius: "100px",
+                  padding: "6px 16px",
+                  border:
+                    activeCategory === cat ? "none" : "1px solid var(--border)"
+                }}
               >
-                {successData.payMethod === "qris" ? "QRIS / Transfer" : "Tunai"}
-              </span>
-            </div>
-            {successData.payMethod === "tunai" && (
-              <div className="summary-row total">
-                <span className="summary-label">Kembalian</span>
-                <span
-                  className="summary-value"
-                  style={{ color: "var(--green)" }}
-                >
-                  {fmtCurrency(successData.change)}
-                </span>
-              </div>
-            )}
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              className="btn btn-secondary btn-full btn-lg"
-              onClick={() => setStrukSuccess(true)}
-            >
-              <FaReceipt size={16} /> Struk
-            </button>
-            <button
-              className="btn btn-primary btn-full btn-lg"
-              onClick={() => {
-                setShowSuccess(false);
-                setStrukSuccess(false);
-              }}
-            >
-              Transaksi Baru
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // --- Render Utama (Grid Produk) ---
-  return (
-    <div className="page kasir-layout">
-      <div className="product-grid">
-        {products.map((p) => {
-          const cartItem = cart.find((i) => i.id === p.id);
-          return (
-            <div
-              key={p.id}
-              className={`product-card${cartItem ? " in-cart" : ""}`}
-              onClick={() => addToCart(p)}
-            >
-              {cartItem && (
-                <div className="product-qty-badge">{cartItem.qty}</div>
-              )}
-              <div className="product-name">{p.name}</div>
-              <div className="product-price">{fmtCurrency(p.price)}</div>
-            </div>
-          );
-        })}
-        {products.length === 0 && (
-          <div style={{ gridColumn: "1/-1" }} className="empty-state">
-            <FiBox size={32} color="var(--text-muted)" />
-            <p>Belum ada produk. Minta pemilik untuk menambahkan produk.</p>
-          </div>
-        )}
-      </div>
-
-      {/* Cart Panel */}
-      <div className="cart-panel">
-        <div
-          className="cart-toggle"
-          onClick={() => totalItems > 0 && setCartOpen(!cartOpen)}
-        >
-          <div className="cart-toggle-left">
-            <FaReceipt size={18} />
-            <span style={{ fontWeight: 600, fontSize: 14 }}>Keranjang</span>
-            {totalItems > 0 && (
-              <span className="cart-count-pill">{totalItems}</span>
-            )}
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            {totalItems > 0 && (
-              <span className="cart-total-preview">
-                {fmtCurrency(subtotal)}
-              </span>
-            )}
-            {totalItems > 0 &&
-              (cartOpen ? (
-                <FiChevronDown size={16} color="var(--text-muted)" />
-              ) : (
-                <FiChevronUp size={16} color="var(--text-muted)" />
-              ))}
-          </div>
-        </div>
-
-        {cartOpen && cart.length > 0 && (
-          <div className="cart-body">
-            {cart.map((item) => (
-              <div key={item.id} className="cart-item">
-                <div className="cart-item-name">{item.name}</div>
-                <div className="cart-item-controls">
-                  <button
-                    className="qty-btn"
-                    onClick={() => updateQty(item.id, -1)}
-                  >
-                    −
-                  </button>
-                  <span className="qty-display">{item.qty}</span>
-                  <button
-                    className="qty-btn"
-                    onClick={() => updateQty(item.id, 1)}
-                  >
-                    +
-                  </button>
-                </div>
-                <div className="cart-item-price">
-                  {fmtCurrency(item.price * item.qty)}
-                </div>
-              </div>
+                {cat}
+              </button>
             ))}
           </div>
-        )}
+        </div>
 
-        <div style={{ padding: "8px 16px 12px" }}>
-          <button
-            className="btn btn-success btn-full btn-lg"
-            disabled={cart.length === 0}
-            onClick={() => {
-              setShowPayment(true);
-              setCartOpen(false);
+        {/* Grid Produk */}
+        <div style={{ flex: 1, overflowY: "auto", paddingRight: "4px" }}>
+          {loading ? (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                padding: "40px"
+              }}
+            >
+              <div className="spinner" />
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="empty-state" style={{ marginTop: "40px" }}>
+              <FiSearch size={32} color="var(--text-muted)" />
+              <p>Produk tidak ditemukan</p>
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))",
+                gap: "12px"
+              }}
+            >
+              {filteredProducts.map((p) => (
+                <div
+                  key={p.id}
+                  onClick={() => addToCart(p)}
+                  style={{
+                    background: "var(--surface)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "var(--radius)",
+                    overflow: "hidden",
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    transition: "transform 0.1s ease, box-shadow 0.1s ease"
+                  }}
+                  onMouseDown={(e) =>
+                    (e.currentTarget.style.transform = "scale(0.96)")
+                  }
+                  onMouseUp={(e) =>
+                    (e.currentTarget.style.transform = "scale(1)")
+                  }
+                  onMouseLeave={(e) =>
+                    (e.currentTarget.style.transform = "scale(1)")
+                  }
+                >
+                  {/* Ruang Gambar */}
+                  <div
+                    style={{
+                      height: "120px",
+                      background: "var(--surface-2)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center"
+                    }}
+                  >
+                    {p.image_url ? (
+                      <img
+                        src={p.image_url}
+                        alt={p.name}
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "cover"
+                        }}
+                      />
+                    ) : (
+                      <FiImage size={32} color="var(--border)" />
+                    )}
+                  </div>
+                  {/* Detail Produk */}
+                  <div style={{ padding: "10px" }}>
+                    <div
+                      style={{
+                        fontSize: "13px",
+                        fontWeight: 600,
+                        lineHeight: 1.3,
+                        marginBottom: "4px",
+                        display: "-webkit-box",
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: "vertical",
+                        overflow: "hidden"
+                      }}
+                    >
+                      {p.name}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        fontFamily: "DM Mono",
+                        color: "var(--accent)"
+                      }}
+                    >
+                      {fmtCurrency(p.price)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* BAGIAN KANAN: KERANJANG & CHECKOUT */}
+      <div
+        style={{
+          flex: "1 1 35%",
+          minWidth: "300px",
+          display: "flex",
+          flexDirection: "column",
+          background: "var(--surface)",
+          borderRadius: "var(--radius)",
+          border: "1px solid var(--border)",
+          overflow: "hidden"
+        }}
+      >
+        <div
+          style={{
+            padding: "16px",
+            borderBottom: "1px solid var(--border)",
+            background: "var(--surface-2)",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px"
+          }}
+        >
+          <FiShoppingCart size={18} />
+          <span style={{ fontWeight: 700, fontSize: "15px" }}>
+            Pesanan Saat Ini
+          </span>
+          <span className="badge badge-blue" style={{ marginLeft: "auto" }}>
+            {totalItems} item
+          </span>
+        </div>
+
+        {/* List Keranjang */}
+        <div style={{ flex: 1, overflowY: "auto", padding: "16px" }}>
+          {successMsg && (
+            <div
+              className="alert alert-success"
+              style={{
+                marginBottom: "16px",
+                display: "flex",
+                alignItems: "center",
+                gap: "6px"
+              }}
+            >
+              <FiCheckCircle size={16} /> {successMsg}
+            </div>
+          )}
+
+          {cart.length === 0 && !successMsg ? (
+            <div className="empty-state" style={{ marginTop: "40px" }}>
+              <p>Keranjang masih kosong</p>
+            </div>
+          ) : (
+            cart.map((item) => (
+              <div
+                key={item.id}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: "16px",
+                  paddingBottom: "16px",
+                  borderBottom: "1px dashed var(--border)"
+                }}
+              >
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: "14px", fontWeight: 600 }}>
+                    {item.name}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "13px",
+                      color: "var(--text-muted)",
+                      fontFamily: "DM Mono",
+                      marginTop: "4px"
+                    }}
+                  >
+                    {fmtCurrency(item.price)}
+                  </div>
+                </div>
+
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: "12px" }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      background: "var(--surface-2)",
+                      borderRadius: "100px",
+                      padding: "2px"
+                    }}
+                  >
+                    <button
+                      className="btn btn-ghost"
+                      style={{ padding: "6px", borderRadius: "50%" }}
+                      onClick={() => updateQty(item.id, -1)}
+                    >
+                      <FiMinus size={14} />
+                    </button>
+                    <span
+                      style={{
+                        width: "24px",
+                        textAlign: "center",
+                        fontWeight: 600,
+                        fontSize: "14px",
+                        fontFamily: "DM Mono"
+                      }}
+                    >
+                      {item.qty}
+                    </span>
+                    <button
+                      className="btn btn-ghost"
+                      style={{ padding: "6px", borderRadius: "50%" }}
+                      onClick={() => updateQty(item.id, 1)}
+                    >
+                      <FiPlus size={14} />
+                    </button>
+                  </div>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ padding: "6px", color: "var(--red)" }}
+                    onClick={() => removeFromCart(item.id)}
+                  >
+                    <FiTrash2 size={16} />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Area Pembayaran */}
+        <div
+          style={{
+            padding: "16px",
+            borderTop: "1px solid var(--border)",
+            background: "var(--surface)"
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              marginBottom: "16px"
             }}
           >
-            <FaWallet size={18} color="#fff" />
-            Bayar {cart.length > 0 ? fmtCurrency(subtotal) : ""}
+            <span style={{ fontSize: "16px", color: "var(--text-muted)" }}>
+              Total Tagihan
+            </span>
+            <span
+              style={{
+                fontSize: "24px",
+                fontWeight: 700,
+                fontFamily: "DM Mono",
+                color: "var(--text-primary)"
+              }}
+            >
+              {fmtCurrency(total)}
+            </span>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: "8px",
+              marginBottom: "16px"
+            }}
+          >
+            <button
+              className={`btn ${paymentMethod === "tunai" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setPaymentMethod("tunai")}
+            >
+              Tunai
+            </button>
+            <button
+              className={`btn ${paymentMethod === "qris" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => {
+                setPaymentMethod("qris");
+                setAmountPaid("");
+              }}
+            >
+              QRIS / Transfer
+            </button>
+          </div>
+
+          {paymentMethod === "tunai" && (
+            <div className="form-group" style={{ marginBottom: "16px" }}>
+              <label className="form-label" style={{ fontSize: "12px" }}>
+                Uang Diterima (Rp)
+              </label>
+              <input
+                className="form-input"
+                type="number"
+                inputMode="numeric"
+                placeholder="0"
+                value={amountPaid}
+                onChange={(e) => setAmountPaid(e.target.value)}
+                style={{
+                  fontSize: "18px",
+                  fontWeight: 700,
+                  fontFamily: "DM Mono"
+                }}
+              />
+            </div>
+          )}
+
+          <button
+            className="btn btn-primary btn-full btn-lg"
+            onClick={handleCheckout}
+            disabled={processing || cart.length === 0}
+            style={{ height: "54px", fontSize: "16px" }}
+          >
+            {processing ? (
+              <div
+                className="spinner"
+                style={{
+                  borderColor: "rgba(255,255,255,0.3)",
+                  borderTopColor: "#fff"
+                }}
+              />
+            ) : (
+              "Proses Pembayaran"
+            )}
           </button>
         </div>
       </div>
-
-      {/* Payment Modal */}
-      {showPayment && (
-        <div
-          className="modal-overlay"
-          onClick={(e) => e.target === e.currentTarget && setShowPayment(false)}
-        >
-          <div className="modal-sheet">
-            <div className="modal-handle" />
-            <div className="modal-title">Pembayaran</div>
-            <div className="form-group">
-              <div className="form-label">Metode Pembayaran</div>
-              <div className="payment-method-grid">
-                <button
-                  className={`payment-method-btn${payMethod === "tunai" ? " selected" : ""}`}
-                  onClick={() => setPayMethod("tunai")}
-                >
-                  <div style={{ marginBottom: 4 }}>
-                    <FaWallet size={20} />
-                  </div>
-                  Tunai
-                </button>
-                <button
-                  className={`payment-method-btn${payMethod === "qris" ? " selected" : ""}`}
-                  onClick={() => setPayMethod("qris")}
-                >
-                  <div style={{ marginBottom: 4 }}>
-                    <FaQrcode size={20} />
-                  </div>
-                  QRIS / Transfer
-                </button>
-              </div>
-            </div>
-            {payMethod === "tunai" && (
-              <div className="form-group">
-                <label className="form-label">Uang Diterima</label>
-                <input
-                  className="form-input"
-                  type="number"
-                  placeholder="0"
-                  value={amountPaid}
-                  onChange={(e) => setAmountPaid(e.target.value)}
-                  inputMode="numeric"
-                  style={{
-                    fontSize: 18,
-                    fontFamily: "var(--mono)",
-                    fontWeight: 700
-                  }}
-                />
-
-                <div
-                  style={{
-                    display: "flex",
-                    gap: 6,
-                    marginTop: 8,
-                    flexWrap: "wrap"
-                  }}
-                >
-                  {[5000, 10000, 20000, 50000]
-                    .filter((n) => n >= subtotal)
-                    .slice(0, 4)
-                    .concat(
-                      [5000, 10000, 20000, 50000].filter((n) => n < subtotal)
-                        .length > 0
-                        ? [Math.ceil(subtotal / 1000) * 1000]
-                        : []
-                    )
-                    .filter((v, i, a) => a.indexOf(v) === i)
-                    .sort((a, b) => a - b)
-                    .slice(0, 4)
-                    .map((nom) => (
-                      <button
-                        key={nom}
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => setAmountPaid(String(nom))}
-                        style={{ flex: 1, minWidth: 0 }}
-                      >
-                        {fmt(nom)}
-                      </button>
-                    ))}
-                </div>
-
-                {paid > 0 && paid >= subtotal && (
-                  <div
-                    style={{
-                      marginTop: 8,
-                      padding: "10px 12px",
-                      background: "var(--green-light)",
-                      borderRadius: "var(--radius-sm)",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center"
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: 13,
-                        color: "var(--green)",
-                        fontWeight: 600
-                      }}
-                    >
-                      Kembalian
-                    </span>
-                    <span
-                      style={{
-                        fontSize: 16,
-                        fontWeight: 700,
-                        fontFamily: "DM Mono",
-                        color: "var(--green)"
-                      }}
-                    >
-                      {fmtCurrency(change)}
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div
-              style={{
-                background: "var(--surface-2)",
-                borderRadius: "var(--radius)",
-                padding: "14px",
-                marginBottom: 16
-              }}
-            >
-              {cart.map((item) => (
-                <div
-                  key={item.id}
-                  className="summary-row"
-                  style={{ padding: "4px 0" }}
-                >
-                  <span className="summary-label">
-                    {item.name} x{item.qty}
-                  </span>
-                  <span className="summary-value">
-                    {fmtCurrency(item.price * item.qty)}
-                  </span>
-                </div>
-              ))}
-              <div className="summary-row total">
-                <span className="summary-label">Total</span>
-                <span className="summary-value">{fmtCurrency(subtotal)}</span>
-              </div>
-            </div>
-
-            <button
-              className="btn btn-success btn-full btn-lg"
-              onClick={handleCheckout}
-              disabled={loading || (payMethod === "tunai" && paid < subtotal)}
-            >
-              {loading ? (
-                <div
-                  className="spinner"
-                  style={{
-                    width: 16,
-                    height: 16,
-                    borderColor: "rgba(255,255,255,0.3)",
-                    borderTopColor: "#fff"
-                  }}
-                />
-              ) : (
-                <>
-                  <FiCheck size={18} color="#fff" />
-                  Selesaikan Transaksi
-                </>
-              )}
-            </button>
-            <button
-              className="btn btn-ghost btn-full mt-8"
-              onClick={() => setShowPayment(false)}
-            >
-              Batal
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

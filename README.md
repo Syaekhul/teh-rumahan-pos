@@ -1,16 +1,46 @@
-# React + Vite
+# POS Es Teh
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Aplikasi kasir (Point of Sales) berbasis web untuk usaha es teh rumahan.
 
-Currently, two official plugins are available:
+Aplikasi ini punya dua peran:
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Owner**: melihat dashboard penjualan, mengelola produk, mencatat pengeluaran, melihat laporan dan riwayat transaksi, serta mengelola akun kasir.
+- **Kasir**: mencatat penjualan (tunai atau QRIS) dan mencatat pengeluaran.
 
-## React Compiler
+## Teknologi
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- [React 19](https://react.dev)
+- [Vite 8](https://vite.dev)
+- [Supabase](https://supabase.com) untuk login (Auth), database (Postgres dengan RLS), dan penyimpanan gambar produk (Storage)
 
-## Expanding the ESLint configuration
+## Cara Menjalankan
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+1. Pasang dependensi:
+
+   ```bash
+   npm install
+   ```
+
+2. Buat file `.env` di root proyek, lalu isi dengan data dari dashboard Supabase (Project Settings → API):
+
+   ```env
+   VITE_SUPABASE_URL=https://<project-id>.supabase.co
+   VITE_SUPABASE_KEY=<publishable/anon key>
+   ```
+
+   Pakai **publishable/anon key**, jangan pernah memakai secret/service_role key di frontend. File `.env` tidak ikut masuk git.
+
+3. Jalankan server pengembangan:
+
+   ```bash
+   npm run dev
+   ```
+
+## Skrip
+
+| Perintah          | Fungsi                                           |
+| ----------------- | ------------------------------------------------ |
+| `npm run dev`     | Menjalankan server pengembangan                  |
+| `npm run build`   | Membuat build produksi ke folder `dist`          |
+| `npm run lint`    | Memeriksa kode dengan ESLint                     |
+| `npm run preview` | Menjalankan hasil build produksi secara lokal    |

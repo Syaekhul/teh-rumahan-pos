@@ -27,3 +27,5 @@ dist-ssr
 .env
 .env.*
 .env.local
+# Ekspor query sekali pakai
+query-claude-code.csv

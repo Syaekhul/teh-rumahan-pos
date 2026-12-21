@@ -1,7 +1,14 @@
 import { useState, useEffect } from "react";
 import { sb } from "../../config/supabase";
 import { fmtCurrency } from "../../utils/helpers";
-import { FiPlus, FiEdit2, FiTrash2, FiBox } from "react-icons/fi";
+import {
+  FiPlus,
+  FiEdit2,
+  FiTrash2,
+  FiBox,
+  FiImage,
+  FiUpload
+} from "react-icons/fi";
 
 export default function ProductsPage() {
   const [products, setProducts] = useState([]);
@@ -11,8 +18,11 @@ export default function ProductsPage() {
     name: "",
     price: "",
     category: "Minuman",
-    is_active: true
+    is_active: true,
+    image_url: ""
   });
+  const [imageFile, setImageFile] = useState(null);
+  const [imagePreview, setImagePreview] = useState("");
   const [loading, setLoading] = useState(false);
 
   const load = async () => {
@@ -32,27 +42,82 @@ export default function ProductsPage() {
             name: p.name,
             price: String(p.price),
             category: p.category,
-            is_active: p.is_active
+            is_active: p.is_active,
+            image_url: p.image_url || ""
           }
-        : { name: "", price: "", category: "Minuman", is_active: true }
+        : {
+            name: "",
+            price: "",
+            category: "Minuman",
+            is_active: true,
+            image_url: ""
+          }
     );
+    setImageFile(null);
+    setImagePreview(p?.image_url || "");
     setShowForm(true);
   };
 
+  const handleImageChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 2 * 1024 * 1024) {
+        // Limit 2MB
+        alert("Ukuran gambar maksimal 2MB!");
+        return;
+      }
+      setImageFile(file);
+      setImagePreview(URL.createObjectURL(file)); // Buat preview lokal
+    }
+  };
+
   const handleSave = async () => {
-    if (!form.name || !form.price) return;
+    if (!form.name || !form.price) {
+      alert("Nama dan Harga wajib diisi!");
+      return;
+    }
+
     setLoading(true);
+    let finalImageUrl = form.image_url;
+
+    // 1. Jika ada file gambar baru yang dipilih, upload ke Supabase Storage
+    if (imageFile) {
+      const fileExt = imageFile.name.split(".").pop();
+      const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
+      const filePath = `public/${fileName}`;
+
+      const { error: uploadError } = await sb.storage
+        .from("products")
+        .upload(filePath, imageFile);
+
+      if (uploadError) {
+        alert("Gagal mengunggah gambar: " + uploadError.message);
+        setLoading(false);
+        return;
+      }
+
+      // Ambil URL publik dari gambar yang baru diupload
+      const { data: publicUrlData } = sb.storage
+        .from("products")
+        .getPublicUrl(filePath);
+      finalImageUrl = publicUrlData.publicUrl;
+    }
+
+    // 2. Simpan data ke tabel database products
     const payload = {
       name: form.name,
       price: parseInt(form.price),
       category: form.category,
-      is_active: form.is_active
+      is_active: form.is_active,
+      image_url: finalImageUrl
     };
+
     if (editing) {
       await sb.from("products").update(payload).eq("id", editing.id);
     } else {
       await sb.from("products").insert(payload);
     }
+
     await load();
     setShowForm(false);
     setLoading(false);
@@ -67,7 +132,12 @@ export default function ProductsPage() {
   };
 
   const handleDelete = async (id) => {
-    if (!confirm("Hapus produk ini?")) return;
+    if (
+      !confirm(
+        "Hapus produk ini? (Data transaksi terkait mungkin akan terpengaruh jika tidak diset relasinya)"
+      )
+    )
+      return;
     await sb.from("products").delete().eq("id", id);
     load();
   };
@@ -82,7 +152,7 @@ export default function ProductsPage() {
           marginBottom: 16
         }}
       >
-        <div style={{ fontSize: 16, fontWeight: 700 }}>Produk</div>
+        <div style={{ fontSize: 16, fontWeight: 700 }}>Kelola Produk</div>
         <button className="btn btn-primary btn-sm" onClick={() => openForm()}>
           <FiPlus size={14} />
           Tambah
@@ -91,8 +161,43 @@ export default function ProductsPage() {
 
       <div className="card card-padded">
         {products.map((p) => (
-          <div key={p.id} className="product-list-item">
-            <div className="product-list-info">
+          <div
+            key={p.id}
+            className="product-list-item"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "12px",
+              padding: "12px 0",
+              borderBottom: "1px dashed var(--border)"
+            }}
+          >
+            {/* Thumbnail Gambar */}
+            <div
+              style={{
+                width: "50px",
+                height: "50px",
+                borderRadius: "var(--radius-sm)",
+                background: "var(--surface-2)",
+                overflow: "hidden",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0
+              }}
+            >
+              {p.image_url ? (
+                <img
+                  src={p.image_url}
+                  alt={p.name}
+                  style={{ width: "100%", height: "100%", objectFit: "fill" }}
+                />
+              ) : (
+                <FiImage size={20} color="var(--border)" />
+              )}
+            </div>
+
+            <div className="product-list-info" style={{ flex: 1 }}>
               <div
                 className="product-list-name"
                 style={{
@@ -104,37 +209,55 @@ export default function ProductsPage() {
                 {p.name}
               </div>
               <div className="product-list-price">{fmtCurrency(p.price)}</div>
-              <span
-                className={`badge mt-8 ${p.is_active ? "badge-green" : "badge-amber"}`}
-                style={{ marginTop: 4 }}
-              >
-                {p.is_active ? "Aktif" : "Nonaktif"}
-              </span>
+              <div style={{ display: "flex", gap: "6px", marginTop: "4px" }}>
+                <span
+                  className={`badge ${p.is_active ? "badge-green" : "badge-amber"}`}
+                >
+                  {p.is_active ? "Aktif" : "Nonaktif"}
+                </span>
+                <span
+                  className="badge"
+                  style={{
+                    background: "var(--surface-2)",
+                    color: "var(--text-secondary)"
+                  }}
+                >
+                  {p.category}
+                </span>
+              </div>
             </div>
-            <div className="product-list-actions">
+
+            <div
+              className="product-list-actions"
+              style={{ display: "flex", flexDirection: "column", gap: "6px" }}
+            >
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={() => handleToggle(p)}
               >
                 {p.is_active ? "Nonaktif" : "Aktif"}
               </button>
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={() => openForm(p)}
-              >
-                <FiEdit2 size={13} />
-              </button>
-              <button
-                className="btn btn-danger btn-sm"
-                onClick={() => handleDelete(p.id)}
-              >
-                <FiTrash2 size={13} />
-              </button>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  style={{ flex: 1 }}
+                  onClick={() => openForm(p)}
+                >
+                  <FiEdit2 size={13} />
+                </button>
+                <button
+                  className="btn btn-danger btn-sm"
+                  style={{ flex: 1 }}
+                  onClick={() => handleDelete(p.id)}
+                >
+                  <FiTrash2 size={13} />
+                </button>
+              </div>
             </div>
           </div>
         ))}
         {products.length === 0 && (
-          <div className="empty-state">
+          <div className="empty-state" style={{ padding: "30px 0" }}>
             <FiBox size={28} color="var(--text-muted)" />
             <p>Belum ada produk</p>
           </div>
@@ -144,13 +267,93 @@ export default function ProductsPage() {
       {showForm && (
         <div
           className="modal-overlay"
-          onClick={(e) => e.target === e.currentTarget && setShowForm(false)}
+          onClick={(e) =>
+            e.target === e.currentTarget && !loading && setShowForm(false)
+          }
         >
           <div className="modal-sheet">
             <div className="modal-handle" />
             <div className="modal-title">
               {editing ? "Edit Produk" : "Tambah Produk"}
             </div>
+
+            {/* Bagian Upload Gambar */}
+            <div
+              className="form-group"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                marginBottom: "20px"
+              }}
+            >
+              <label
+                className="form-label"
+                style={{ width: "100%", textAlign: "left" }}
+              >
+                Gambar Produk (Opsional)
+              </label>
+
+              <div
+                style={{
+                  position: "relative",
+                  width: "120px",
+                  height: "120px",
+                  borderRadius: "var(--radius)",
+                  background: "var(--surface-2)",
+                  border: "1px dashed var(--border)",
+                  overflow: "hidden",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginBottom: "8px"
+                }}
+              >
+                {imagePreview ? (
+                  <img
+                    src={imagePreview}
+                    alt="Preview"
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "fill"
+                    }}
+                  />
+                ) : (
+                  <FiImage size={32} color="var(--text-muted)" />
+                )}
+
+                {/* Input File Tersembunyi tapi menutupi seluruh kotak area */}
+                <input
+                  type="file"
+                  accept="image/png, image/jpeg, image/webp"
+                  onChange={handleImageChange}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    height: "100%",
+                    opacity: 0,
+                    cursor: "pointer"
+                  }}
+                  title="Klik untuk upload gambar"
+                />
+              </div>
+              <div
+                style={{
+                  fontSize: "11px",
+                  color: "var(--text-muted)",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "4px"
+                }}
+              >
+                <FiUpload size={12} /> Klik area kotak untuk{" "}
+                {imagePreview ? "mengganti" : "mengunggah"} gambar
+              </div>
+            </div>
+
             <div className="form-group">
               <label className="form-label">Nama Produk</label>
               <input
@@ -160,33 +363,46 @@ export default function ProductsPage() {
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
               />
             </div>
-            <div className="form-group">
-              <label className="form-label">Harga (Rp)</label>
-              <input
-                className="form-input"
-                type="number"
-                placeholder="5000"
-                value={form.price}
-                onChange={(e) => setForm({ ...form, price: e.target.value })}
-                inputMode="numeric"
-              />
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: "12px"
+              }}
+            >
+              <div className="form-group">
+                <label className="form-label">Harga (Rp)</label>
+                <input
+                  className="form-input"
+                  type="number"
+                  placeholder="5000"
+                  value={form.price}
+                  onChange={(e) => setForm({ ...form, price: e.target.value })}
+                  inputMode="numeric"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Kategori</label>
+                <select
+                  className="form-input"
+                  value={form.category}
+                  onChange={(e) =>
+                    setForm({ ...form, category: e.target.value })
+                  }
+                >
+                  <option>Minuman</option>
+                  <option>Makanan</option>
+                  <option>Lainnya</option>
+                </select>
+              </div>
             </div>
-            <div className="form-group">
-              <label className="form-label">Kategori</label>
-              <select
-                className="form-input"
-                value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value })}
-              >
-                <option>Minuman</option>
-                <option>Makanan</option>
-                <option>Lainnya</option>
-              </select>
-            </div>
+
             <button
               className="btn btn-primary btn-full btn-lg"
               onClick={handleSave}
               disabled={loading}
+              style={{ marginTop: "10px" }}
             >
               {loading ? (
                 <div
@@ -199,12 +415,13 @@ export default function ProductsPage() {
                   }}
                 />
               ) : (
-                "Simpan"
+                "Simpan Produk"
               )}
             </button>
             <button
               className="btn btn-ghost btn-full mt-8"
               onClick={() => setShowForm(false)}
+              disabled={loading}
             >
               Batal
             </button>
