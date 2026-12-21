@@ -6,6 +6,7 @@ export default function ConfirmModal({
   cancelLabel = "Batal",
   danger = true,
   loading = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel
 }) {
@@ -26,7 +27,7 @@ export default function ConfirmModal({
         <button
           className={`btn ${danger ? "btn-danger" : "btn-primary"} btn-full btn-lg`}
           onClick={onConfirm}
-          disabled={loading}
+          disabled={loading || confirmDisabled}
         >
           {loading ? "Memproses..." : confirmLabel}
         </button>
