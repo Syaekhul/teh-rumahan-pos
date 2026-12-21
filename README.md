@@ -1,6 +1,6 @@
 # POS Es Teh
 
-Aplikasi kasir (Point of Sales) berbasis web untuk usaha es teh rumahan. Bisa dipasang di HP seperti aplikasi biasa (PWA).
+Aplikasi kasir (Point of Sales) berbasis web untuk usaha es teh rumahan. Bisa dipasang di HP seperti aplikasi biasa (PWA). Proyek ini dikembangkan untuk keperluan pribadi.
 
 Aplikasi ini punya dua peran:
 
@@ -13,15 +13,29 @@ Aplikasi ini punya dua peran:
 - [Supabase](https://supabase.com) untuk login (Auth), database (Postgres dengan RLS), penyimpanan gambar (Storage), dan Edge Function
 - [vite-plugin-pwa](https://vite-pwa-org.netlify.app) untuk PWA, [Vitest](https://vitest.dev) untuk unit test
 
+## Fitur Utama
+
+- **Manajemen Akses**: Terdiri dari dua peran pengguna (Owner dan Kasir).
+- **Verifikasi OTP**: Pengamanan login untuk akun kasir baru menggunakan kode OTP via email.
+- **Halaman Kasir**: Sistem pencatatan pesanan (keranjang), checkout (Tunai & QRIS/Transfer), cetak struk transaksi, dan pencatatan pengeluaran harian.
+- **Halaman Owner**: Dashboard analitik pendapatan, manajemen produk (tambah/edit/hapus), riwayat transaksi, laporan harian/bulanan yang dapat dicetak menjadi PDF, serta manajemen akun pengguna.
+
 ## Menjalankan di Komputer
 
-1. Pasang dependensi:
+1. Clone repositori lalu masuk ke foldernya:
+
+   ```bash
+   git clone https://github.com/Syaekhul/teh-rumahan-pos.git
+   cd teh-rumahan-pos
+   ```
+
+2. Pasang dependensi:
 
    ```bash
    npm install
    ```
 
-2. Salin `.env.example` menjadi `.env`, lalu isi dengan data dari Supabase Dashboard → **Project Settings → API**:
+3. Salin `.env.example` menjadi `.env`, lalu isi dengan data dari Supabase Dashboard → **Project Settings → API**:
 
    ```env
    VITE_SUPABASE_URL=https://<project-id>.supabase.co
@@ -30,9 +44,9 @@ Aplikasi ini punya dua peran:
 
    Pakai **publishable/anon key**, jangan pernah memakai secret/service_role key di frontend. File `.env` tidak ikut masuk git. Jika variabel ini kosong, aplikasi menampilkan pesan error yang menjelaskannya.
 
-3. Simpan gambar QRIS toko (lihat [Gambar QRIS](#gambar-qris)).
+4. Simpan gambar QRIS toko (lihat [Gambar QRIS](#gambar-qris)).
 
-4. Jalankan server pengembangan:
+5. Jalankan server pengembangan:
 
    ```bash
    npm run dev
