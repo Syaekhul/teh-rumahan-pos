@@ -29,3 +29,4 @@ dist-ssr
 .env.local
 # Ekspor query sekali pakai
 query-claude-code.csv
+query-tahap0.csv
