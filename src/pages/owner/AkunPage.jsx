@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { sb } from "../../config/supabase";
-import { FiCheck, FiPlus, FiUsers, FiLogOut } from "react-icons/fi";
+import { FiPlus, FiUsers, FiLogOut } from "react-icons/fi";
+import Notice from "../../components/Notice";
+import ConfirmModal from "../../components/ConfirmModal";
 
 // Panggil Edge Function kelola-kasir dan kembalikan pesan error yang jelas.
 async function callKelolaKasir(body) {
@@ -53,6 +55,7 @@ export default function AkunPage({ user, onLogout }) {
   const reload = () => setReloadKey((k) => k + 1);
 
   const handleAddKasir = async () => {
+    if (loading) return;
     if (!form.name.trim() || !form.email.trim() || !form.password) {
       setError("Semua field wajib diisi.");
       return;
@@ -125,16 +128,10 @@ export default function AkunPage({ user, onLogout }) {
         </span>
       </div>
 
-      {success && (
-        <div className="alert alert-success" style={{ marginBottom: 12 }}>
-          <FiCheck size={14} /> {success}
-        </div>
-      )}
-      {error && !showForm && (
-        <div className="alert alert-error" style={{ marginBottom: 12 }}>
-          {error}
-        </div>
-      )}
+      <Notice type="success" onClose={() => setSuccess("")}>
+        {success}
+      </Notice>
+      {!showForm && <Notice onClose={() => setError("")}>{error}</Notice>}
 
       <div className="card card-padded" style={{ marginBottom: 12 }}>
         <div
@@ -224,11 +221,7 @@ export default function AkunPage({ user, onLogout }) {
           <div className="modal-sheet">
             <div className="modal-handle" />
             <div className="modal-title">Tambah Akun Kasir</div>
-            {error && (
-              <div className="alert alert-error" style={{ marginBottom: 12 }}>
-                {error}
-              </div>
-            )}
+            <Notice>{error}</Notice>
             <div className="form-group">
               <label className="form-label">Nama Kasir</label>
               <input
@@ -293,57 +286,29 @@ export default function AkunPage({ user, onLogout }) {
       )}
 
       {statusTarget && (
-        <div
-          className="modal-overlay"
-          onClick={() => !statusLoading && setStatusTarget(null)}
+        <ConfirmModal
+          title={`${statusTarget.active ? "Aktifkan" : "Nonaktifkan"} Akun Kasir?`}
+          confirmLabel={statusTarget.active ? "Ya, Aktifkan" : "Ya, Nonaktifkan"}
+          danger={!statusTarget.active}
+          loading={statusLoading}
+          onConfirm={() =>
+            handleSetActive(statusTarget.user, statusTarget.active)
+          }
+          onCancel={() => setStatusTarget(null)}
         >
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-handle" />
-            <div className="modal-title">
-              {statusTarget.active ? "Aktifkan" : "Nonaktifkan"} Akun Kasir?
-            </div>
-            <p
-              style={{
-                fontSize: 14,
-                color: "var(--text-secondary)",
-                marginBottom: 20
-              }}
-            >
-              {statusTarget.active ? (
-                <>
-                  Akun <strong>{statusTarget.user.name}</strong> akan bisa login
-                  kembali.
-                </>
-              ) : (
-                <>
-                  Akun <strong>{statusTarget.user.name}</strong> tidak akan bisa
-                  login lagi. Riwayat transaksinya tetap tersimpan, dan akun ini
-                  bisa diaktifkan kembali kapan saja.
-                </>
-              )}
-            </p>
-            <button
-              className={`btn ${statusTarget.active ? "btn-primary" : "btn-danger"} btn-full btn-lg`}
-              onClick={() =>
-                handleSetActive(statusTarget.user, statusTarget.active)
-              }
-              disabled={statusLoading}
-            >
-              {statusLoading
-                ? "Memproses..."
-                : statusTarget.active
-                  ? "Ya, Aktifkan"
-                  : "Ya, Nonaktifkan"}
-            </button>
-            <button
-              className="btn btn-ghost btn-full mt-8"
-              onClick={() => setStatusTarget(null)}
-              disabled={statusLoading}
-            >
-              Batal
-            </button>
-          </div>
-        </div>
+          {statusTarget.active ? (
+            <>
+              Akun <strong>{statusTarget.user.name}</strong> akan bisa login
+              kembali.
+            </>
+          ) : (
+            <>
+              Akun <strong>{statusTarget.user.name}</strong> tidak akan bisa
+              login lagi. Riwayat transaksinya tetap tersimpan, dan akun ini bisa
+              diaktifkan kembali kapan saja.
+            </>
+          )}
+        </ConfirmModal>
       )}
     </div>
   );

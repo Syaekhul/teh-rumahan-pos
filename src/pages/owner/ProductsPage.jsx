@@ -1,6 +1,9 @@
 import { useState, useEffect } from "react";
 import { sb } from "../../config/supabase";
 import { fmtCurrency } from "../../utils/helpers";
+import { PRODUCT_CATEGORIES } from "../../config/app";
+import Notice from "../../components/Notice";
+import ConfirmModal from "../../components/ConfirmModal";
 import {
   FiPlus,
   FiEdit2,
@@ -17,7 +20,7 @@ export default function ProductsPage() {
   const [form, setForm] = useState({
     name: "",
     price: "",
-    category: "Minuman",
+    category: PRODUCT_CATEGORIES[0],
     is_active: true,
     image_url: ""
   });
@@ -27,6 +30,8 @@ export default function ProductsPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [pageError, setPageError] = useState("");
   const [formError, setFormError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,7 +66,7 @@ export default function ProductsPage() {
         : {
             name: "",
             price: "",
-            category: "Minuman",
+            category: PRODUCT_CATEGORIES[0],
             is_active: true,
             image_url: ""
           }
@@ -87,6 +92,7 @@ export default function ProductsPage() {
   };
 
   const handleSave = async () => {
+    if (loading) return;
     const name = form.name.trim();
     const priceText = String(form.price).trim();
     if (!name || !priceText) {
@@ -170,15 +176,20 @@ export default function ProductsPage() {
     reload();
   };
 
-  const handleDelete = async (id) => {
-    if (
-      !confirm(
-        "Hapus produk ini? Produk yang sudah pernah terjual tidak bisa dihapus, hanya bisa dinonaktifkan."
-      )
-    )
-      return;
-    const { error } = await sb.from("products").delete().eq("id", id);
-    if (error) {
+  const handleDelete = async (product) => {
+    setDeleting(true);
+    const { data, error } = await sb
+      .from("products")
+      .delete()
+      .eq("id", product.id)
+      .select("id");
+    setDeleting(false);
+    setDeleteTarget(null);
+    if (!error && !data?.length) {
+      setPageError(
+        "Gagal menghapus produk (tidak ada izin atau data sudah tidak ada)."
+      );
+    } else if (error) {
       setPageError(
         error.code === "23503"
           ? "Produk ini sudah pernah terjual sehingga tidak bisa dihapus. Nonaktifkan saja agar tidak tampil di kasir."
@@ -207,11 +218,7 @@ export default function ProductsPage() {
         </button>
       </div>
 
-      {pageError && (
-        <div className="alert alert-error" style={{ marginBottom: 12 }}>
-          {pageError}
-        </div>
-      )}
+      <Notice onClose={() => setPageError("")}>{pageError}</Notice>
 
       <div className="card card-padded">
         {products.map((p) => (
@@ -302,7 +309,7 @@ export default function ProductsPage() {
                 <button
                   className="btn btn-danger btn-sm"
                   style={{ flex: 1 }}
-                  onClick={() => handleDelete(p.id)}
+                  onClick={() => setDeleteTarget(p)}
                 >
                   <FiTrash2 size={13} />
                 </button>
@@ -331,11 +338,7 @@ export default function ProductsPage() {
               {editing ? "Edit Produk" : "Tambah Produk"}
             </div>
 
-            {formError && (
-              <div className="alert alert-error" style={{ marginBottom: 12 }}>
-                {formError}
-              </div>
-            )}
+            <Notice>{formError}</Notice>
 
             {/* Bagian Upload Gambar */}
             <div
@@ -451,9 +454,9 @@ export default function ProductsPage() {
                     setForm({ ...form, category: e.target.value })
                   }
                 >
-                  <option>Minuman</option>
-                  <option>Makanan</option>
-                  <option>Lainnya</option>
+                  {PRODUCT_CATEGORIES.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -487,6 +490,19 @@ export default function ProductsPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {deleteTarget && (
+        <ConfirmModal
+          title="Hapus Produk?"
+          confirmLabel="Ya, Hapus"
+          loading={deleting}
+          onConfirm={() => handleDelete(deleteTarget)}
+          onCancel={() => setDeleteTarget(null)}
+        >
+          Produk <strong>{deleteTarget.name}</strong> akan dihapus. Produk yang
+          sudah pernah terjual tidak bisa dihapus, hanya bisa dinonaktifkan.
+        </ConfirmModal>
       )}
     </div>
   );
