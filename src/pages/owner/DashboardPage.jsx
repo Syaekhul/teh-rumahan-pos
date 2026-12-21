@@ -1,106 +1,92 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { sb } from "../../config/supabase";
 import { fmtCurrency, fmtTime } from "../../utils/helpers";
+import {
+  todayWIB,
+  dayRangeWIB,
+  lastNDaysRangeWIB,
+  weekdayShort,
+  fmtLongDate
+} from "../../utils/date";
+import { fetchAll } from "../../utils/fetchAll";
 import { FiRefreshCw } from "react-icons/fi";
 import { FaReceipt } from "react-icons/fa";
 import BarChart from "../../components/BarChart";
+import Notice from "../../components/Notice";
+
+const EMPTY_STATS = { total: 0, count: 0, tunai: 0, qris: 0, totalExpense: 0 };
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState({
-    total: 0,
-    count: 0,
-    tunai: 0,
-    qris: 0,
-    totalExpense: 0
+  const [reloadKey, setReloadKey] = useState(0);
+  const [result, setResult] = useState({
+    key: null,
+    stats: EMPTY_STATS,
+    transactions: [],
+    weekData: [],
+    topProducts: [],
+    error: ""
   });
-  const [transactions, setTransactions] = useState([]);
-  const [weekData, setWeekData] = useState([]);
-  const [topProducts, setTopProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const { data: todayTx } = await sb
-      .from("transactions")
-      .select("*, transaction_items(*)")
-      .gte("created_at", today.toISOString())
-      .eq("status", "completed")
-      .order("created_at", { ascending: false });
-
-    if (todayTx) {
-      const total = todayTx.reduce((s, t) => s + t.total, 0);
-      const tunai = todayTx
-        .filter((t) => t.payment_method === "tunai")
-        .reduce((s, t) => s + t.total, 0);
-      const qris = todayTx
-        .filter((t) => t.payment_method === "qris")
-        .reduce((s, t) => s + t.total, 0);
-
-      const { data: todayExp } = await sb
-        .from("expenses")
-        .select("amount")
-        .gte("created_at", today.toISOString());
-      const totalExpense = (todayExp || []).reduce((s, e) => s + e.amount, 0);
-
-      setStats({ total, count: todayTx.length, tunai, qris, totalExpense });
-      setTransactions(todayTx);
-
-      const prodMap = {};
-      todayTx.forEach((tx) => {
-        (tx.transaction_items || []).forEach((item) => {
-          if (!prodMap[item.product_name])
-            prodMap[item.product_name] = {
-              name: item.product_name,
-              qty: 0,
-              total: 0
-            };
-          prodMap[item.product_name].qty += item.quantity;
-          prodMap[item.product_name].total += item.subtotal;
-        });
-      });
-      setTopProducts(
-        Object.values(prodMap)
-          .sort((a, b) => b.qty - a.qty)
-          .slice(0, 5)
-      );
-    }
-
-    const days = [];
-    const dayNames = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      d.setHours(0, 0, 0, 0);
-      const next = new Date(d);
-      next.setDate(next.getDate() + 1);
-      days.push({ date: d, next, label: dayNames[d.getDay()], today: i === 0 });
-    }
-    const weekFrom = days[0].date;
-    const { data: weekTx } = await sb
-      .from("transactions")
-      .select("total, created_at")
-      .gte("created_at", weekFrom.toISOString())
-      .eq("status", "completed");
-
-    const weekChart = days.map((d) => {
-      const dayTotal = (weekTx || [])
-        .filter((t) => {
-          const td = new Date(t.created_at);
-          return td >= d.date && td < d.next;
-        })
-        .reduce((s, t) => s + t.total, 0);
-      return { label: d.label, value: dayTotal, today: d.today };
-    });
-    setWeekData(weekChart);
-    setLoading(false);
-  }, []);
+  const loading = result.key !== reloadKey;
+  const { stats, transactions, weekData, topProducts, error } = result;
+  const today = todayWIB();
 
   useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      const todayRange = dayRangeWIB(todayWIB());
+      const weekRange = lastNDaysRangeWIB(7);
+
+      const [todayReport, weekReport, todayTx] = await Promise.all([
+        sb.rpc("get_report", { p_from: todayRange.from, p_to: todayRange.to }),
+        sb.rpc("get_report", { p_from: weekRange.from, p_to: weekRange.to }),
+        fetchAll(() =>
+          sb
+            .from("transactions")
+            .select("*, transaction_items(id)")
+            .gte("created_at", todayRange.from)
+            .lt("created_at", todayRange.to)
+            .eq("status", "completed")
+            .order("created_at", { ascending: false })
+            .order("id")
+        )
+      ]);
+      if (cancelled) return;
+
+      const err = todayReport.error || weekReport.error || todayTx.error;
+      if (err) console.error("[dashboard] gagal memuat:", err);
+
+      const r = todayReport.data;
+      const lastDay = (weekReport.data?.harian || []).at(-1)?.tanggal;
+      setResult({
+        key: reloadKey,
+        error: err ? "Gagal memuat dashboard: " + err.message : "",
+        stats: r
+          ? {
+              total: r.total_pemasukan,
+              count: r.jumlah_transaksi,
+              tunai: r.tunai,
+              qris: r.qris,
+              totalExpense: r.total_pengeluaran
+            }
+          : EMPTY_STATS,
+        topProducts: (r?.produk_terlaris || []).slice(0, 5).map((p) => ({
+          name: p.product_name,
+          qty: p.qty,
+          total: p.total
+        })),
+        weekData: (weekReport.data?.harian || []).map((d) => ({
+          label: weekdayShort(d.tanggal),
+          value: d.pemasukan,
+          today: d.tanggal === lastDay
+        })),
+        transactions: todayTx.data || []
+      });
+    };
     load();
-  }, [load]);
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
   return (
     <div className="page-content">
@@ -125,17 +111,24 @@ export default function DashboardPage() {
             Hari ini
           </div>
           <div style={{ fontSize: 16, fontWeight: 700 }}>
-            {new Date().toLocaleDateString("id-ID", {
+            {fmtLongDate(today, {
               weekday: "long",
               day: "numeric",
               month: "long"
             })}
           </div>
         </div>
-        <button className="btn btn-secondary btn-sm" onClick={load}>
+        <button
+          className="btn btn-secondary btn-sm"
+          onClick={() => setReloadKey((k) => k + 1)}
+          disabled={loading}
+          aria-label="Muat ulang"
+        >
           <FiRefreshCw size={14} />
         </button>
       </div>
+
+      <Notice>{error}</Notice>
 
       {loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: 40 }}>
@@ -214,7 +207,7 @@ export default function DashboardPage() {
                 className="stat-value"
                 style={{ color: "var(--green)", fontSize: 22 }}
               >
-                {fmtCurrency(Math.max(0, stats.total - stats.totalExpense))}
+                {fmtCurrency(stats.total - stats.totalExpense)}
               </div>
             </div>
           </div>
