@@ -1,6 +1,15 @@
 import { useState, useEffect } from "react";
 import { sb } from "../../config/supabase";
 import { fmtCurrency } from "../../utils/helpers";
+import {
+  addItem,
+  changeQty,
+  removeItem,
+  cartTotal,
+  cartCount,
+  paidAmount,
+  isCashEnough
+} from "../../utils/cart";
 import { PRODUCT_CATEGORIES, QRIS_IMAGE } from "../../config/app";
 import StrukModal from "../../components/StrukModal";
 import {
@@ -58,47 +67,23 @@ export default function KasirPage() {
   });
 
   // Fungsi Keranjang
-  const addToCart = (product) => {
-    setCart((prev) => {
-      const exists = prev.find((item) => item.id === product.id);
-      if (exists) {
-        return prev.map((item) =>
-          item.id === product.id ? { ...item, qty: item.qty + 1 } : item
-        );
-      }
-      return [...prev, { ...product, qty: 1 }];
-    });
-  };
+  const addToCart = (product) => setCart((prev) => addItem(prev, product));
 
-  const updateQty = (id, delta) => {
-    setCart((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          const newQty = item.qty + delta;
-          return newQty > 0 ? { ...item, qty: newQty } : item;
-        }
-        return item;
-      })
-    );
-  };
+  const updateQty = (id, delta) =>
+    setCart((prev) => changeQty(prev, id, delta));
 
-  const removeFromCart = (id) => {
-    setCart((prev) => prev.filter((item) => item.id !== id));
-  };
+  const removeFromCart = (id) => setCart((prev) => removeItem(prev, id));
 
-  const total = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const totalItems = cart.reduce((sum, item) => sum + item.qty, 0);
+  const total = cartTotal(cart);
+  const totalItems = cartCount(cart);
 
   // Fungsi Pembayaran
   const handleCheckout = async () => {
     if (cart.length === 0 || processing) return;
     setErrorMsg("");
 
-    const amount =
-      paymentMethod === "tunai"
-        ? parseInt(String(amountPaid).replace(/\D/g, ""), 10) || 0
-        : total;
-    if (paymentMethod === "tunai" && amount < total) {
+    const amount = paidAmount(paymentMethod, amountPaid, total);
+    if (!isCashEnough(paymentMethod, amountPaid, total)) {
       setErrorMsg("Nominal uang tunai kurang dari total pesanan.");
       return;
     }
