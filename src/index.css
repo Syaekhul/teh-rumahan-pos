@@ -869,3 +869,28 @@ select.form-input {
     break-inside: avoid;
   }
 }
+
+/* Pemberitahuan versi baru (PWA) */
+.update-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+@media print {
+  .update-prompt {
+    display: none;
+  }
+}

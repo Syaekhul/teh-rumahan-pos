@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#1a1916"/>
+  <!-- sedotan -->
+  <path d="M292 76 L322 60 L330 74 L304 88 L292 176 L276 176 Z" fill="#f5f4f0"/>
+  <!-- gelas -->
+  <path d="M146 160 H366 L338 420 Q336 440 316 440 H196 Q176 440 174 420 Z" fill="#f5f4f0"/>
+  <!-- isi teh -->
+  <path d="M158 228 H354 L336 412 Q334 424 322 424 H190 Q178 424 176 412 Z" fill="#d4830a"/>
+  <!-- es batu -->
+  <rect x="200" y="252" width="52" height="52" rx="10" fill="#fef3dc" opacity="0.85" transform="rotate(-10 226 278)"/>
+  <rect x="262" y="290" width="48" height="48" rx="10" fill="#fef3dc" opacity="0.85" transform="rotate(12 286 314)"/>
+  <!-- tutup gelas -->
+  <rect x="132" y="146" width="248" height="28" rx="14" fill="#f5f4f0"/>
+</svg>
